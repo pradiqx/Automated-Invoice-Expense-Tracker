@@ -1,0 +1,9 @@
+storage/*
+!storage/.gitkeep
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+certs/
+.venv/
