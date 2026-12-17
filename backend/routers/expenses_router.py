@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -10,10 +11,12 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from backend.config import settings
 from backend.database import get_db
 from backend.models import Category, Expense, ExpenseLineItem, User
 from backend.schemas import (
     ExpenseBase,
+    ExpenseConfirmRequest,
     ExpenseCreateRequest,
     ExpenseOut,
     ExpenseUpdateRequest,
@@ -21,7 +24,12 @@ from backend.schemas import (
     PaginatedExpensesOut,
 )
 from backend.services.auth import get_current_user
-from backend.services.storage import delete_stored_file, resolve_storage_path
+from backend.services.storage import (
+    _sanitize_draft_id,
+    delete_stored_file,
+    move_staging_to_upload,
+    resolve_storage_path,
+)
 
 router = APIRouter(prefix="/api/expenses", tags=["expenses"])
 
@@ -241,6 +249,79 @@ def create_expense(
 
     db.add(expense)
     db.commit()
+
+    created = _get_owned_expense(db, expense.id, current_user.id)
+    return expense_to_out(created)
+
+
+@router.post("/confirm", response_model=ExpenseOut, status_code=status.HTTP_201_CREATED)
+def confirm_expense(
+    payload: ExpenseConfirmRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ExpenseOut:
+    """Confirm an OCR staging draft, move its files to permanent uploads, and persist Expense."""
+    safe_draft = _sanitize_draft_id(payload.draft_id)
+    draft_dir = (Path(settings.STAGING_DIR) / str(current_user.id) / safe_draft).resolve()
+    meta_path = draft_dir / "draft_meta.json"
+    if not meta_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Staging draft not found",
+        )
+
+    _validate_category_ownership(db, payload.category_id, current_user.id)
+
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        orig_path = Path(meta["orig_path"])
+        original_filename = str(meta["original_filename"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid staging draft metadata",
+        ) from exc
+
+    if orig_path.resolve().parent != draft_dir:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to staging draft",
+        )
+
+    rel_file_path, rel_preview_path, file_hash = move_staging_to_upload(
+        current_user.id,
+        orig_path,
+        original_filename,
+    )
+
+    raw_ocr_text = meta.get("raw_ocr_text")
+    ocr_source = str(meta.get("ocr_source") or "rapidocr")[:32]
+
+    expense = Expense(
+        user_id=current_user.id,
+        merchant_name="",
+        invoice_date=payload.invoice_date,
+        total_amount=0.0,
+        file_path=rel_file_path,
+        preview_path=rel_preview_path,
+        original_filename=original_filename[:255],
+        file_hash=file_hash,
+        raw_ocr_text=str(raw_ocr_text) if raw_ocr_text is not None else None,
+        ocr_source=ocr_source,
+        duplicate_override=payload.duplicate_override,
+    )
+    _apply_expense_fields(expense, payload, current_user.default_currency)
+    expense.line_items = _build_line_items(payload.line_items)
+
+    try:
+        db.add(expense)
+        db.commit()
+    except Exception:
+        db.rollback()
+        delete_stored_file(rel_file_path)
+        if rel_preview_path != rel_file_path:
+            delete_stored_file(rel_preview_path)
+        raise
 
     created = _get_owned_expense(db, expense.id, current_user.id)
     return expense_to_out(created)

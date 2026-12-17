@@ -14,7 +14,7 @@ from backend import database
 from backend import models  # noqa: F401 - register all ORM models on Base.metadata
 from backend.config import ensure_directories, settings
 from backend.database import Base
-from backend.routers import auth_router, categories_router, expenses_router, utils_router
+from backend.routers import auth_router, categories_router, expenses_router, ocr_router, utils_router
 from backend.services.demo_seeder import seed_demo_user
 
 
@@ -38,6 +38,7 @@ app = FastAPI(
 app.include_router(auth_router.router)
 app.include_router(categories_router.router)
 app.include_router(expenses_router.router)
+app.include_router(ocr_router.router)
 app.include_router(utils_router.router)
 
 Path(settings.FRONTEND_DIR).mkdir(parents=True, exist_ok=True)
