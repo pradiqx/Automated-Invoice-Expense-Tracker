@@ -24,6 +24,8 @@ from backend.schemas import (
     PaginatedExpensesOut,
 )
 from backend.services.auth import get_current_user
+from backend.services.budget_alerts import evaluate_budgets_for_month
+from backend.services.categorizer import record_category_feedback
 from backend.services.storage import (
     _sanitize_draft_id,
     delete_stored_file,
@@ -249,8 +251,12 @@ def create_expense(
 
     db.add(expense)
     db.commit()
+    expense_id = expense.id
 
-    created = _get_owned_expense(db, expense.id, current_user.id)
+    evaluate_budgets_for_month(db, current_user.id, payload.invoice_date.strftime("%Y-%m"))
+    db.commit()
+
+    created = _get_owned_expense(db, expense_id, current_user.id)
     return expense_to_out(created)
 
 
@@ -313,8 +319,19 @@ def confirm_expense(
     _apply_expense_fields(expense, payload, current_user.default_currency)
     expense.line_items = _build_line_items(payload.line_items)
 
+    month_key = expense.invoice_date.strftime("%Y-%m")
     try:
         db.add(expense)
+        db.flush()
+        expense_id = expense.id
+        record_category_feedback(
+            db,
+            current_user.id,
+            expense.merchant_name,
+            meta.get("raw_ocr_text") or "",
+            payload.predicted_category_name,
+            expense.category_id,
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -323,7 +340,10 @@ def confirm_expense(
             delete_stored_file(rel_preview_path)
         raise
 
-    created = _get_owned_expense(db, expense.id, current_user.id)
+    evaluate_budgets_for_month(db, current_user.id, month_key)
+    db.commit()
+
+    created = _get_owned_expense(db, expense_id, current_user.id)
     return expense_to_out(created)
 
 
@@ -349,6 +369,8 @@ def update_expense(
     expense = _get_owned_expense(db, expense_id, current_user.id)
     _validate_category_ownership(db, payload.category_id, current_user.id)
 
+    old_month_key = expense.invoice_date.strftime("%Y-%m")
+
     _apply_expense_fields(expense, payload, current_user.default_currency)
     expense.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     expense.line_items.clear()
@@ -357,8 +379,13 @@ def update_expense(
 
     db.commit()
 
+    new_month_key = payload.invoice_date.strftime("%Y-%m")
+    for month_key in dict.fromkeys((old_month_key, new_month_key)):
+        evaluate_budgets_for_month(db, current_user.id, month_key)
+    db.commit()
+
     db.expire_all()
-    updated = _get_owned_expense(db, expense.id, current_user.id)
+    updated = _get_owned_expense(db, expense_id, current_user.id)
     return expense_to_out(updated)
 
 
@@ -372,6 +399,7 @@ def delete_expense(
     expense = _get_owned_expense(db, expense_id, current_user.id)
     file_path = expense.file_path
     preview_path = expense.preview_path
+    month_key = expense.invoice_date.strftime("%Y-%m")
 
     db.delete(expense)
     db.commit()
@@ -379,6 +407,9 @@ def delete_expense(
     delete_stored_file(file_path)
     if preview_path and preview_path != file_path:
         delete_stored_file(preview_path)
+
+    evaluate_budgets_for_month(db, current_user.id, month_key)
+    db.commit()
 
     return {"deleted": True, "id": expense_id}
 
