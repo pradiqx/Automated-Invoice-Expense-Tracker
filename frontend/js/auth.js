@@ -147,6 +147,18 @@ export function initAuth(onAuthenticated) {
   $("tab-login")?.addEventListener("click", () => setAuthTab("login"));
   $("tab-register")?.addEventListener("click", () => setAuthTab("register"));
 
+  document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-toggle-password");
+      const input = targetId ? $(targetId) : null;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+  });
+
   $("auth-login-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearAuthError();

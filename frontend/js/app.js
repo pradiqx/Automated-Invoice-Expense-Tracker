@@ -1,21 +1,28 @@
 /**
- * Application shell controller: routing, bootstrap, theme, notifications, modals, and toasts.
+ * Application shell controller: routing, collapsible rail, frosted topbar,
+ * ⌘K command palette, global drag-drop, slide-over/bottom-sheet drawer,
+ * Undo glass toasts, theme & sound cue toggles.
  */
 
 import { apiGet, apiPost, clearToken, getToken } from "./api.js";
 import { initAuth, showAppShell, showAuthScreen } from "./auth.js";
+import { initCommandPalette } from "./command_palette.js";
 import { renderDashboard } from "./dashboard.js";
+import { initGlobalDrop } from "./global_drop.js";
 import { renderReviewQueue } from "./review.js";
-import { initScanner, renderScanner } from "./scanner.js";
+import { ingestExternalFiles, initScanner, renderScanner } from "./scanner.js";
+import { isSoundEnabled, playChime, toggleSound } from "./sound_haptics.js";
 import { escapeHtml, formatDate, setState, state, subscribe } from "./state.js";
+import { attachSpotlightCards } from "./ui_fx.js";
 
 const THEME_STORAGE_KEY = "iet_theme";
+const SIDEBAR_STORAGE_KEY = "iet_sidebar_collapsed";
 
 const VIEW_META = {
   dashboard: { title: "Dashboard" },
-  scan: { title: "Scan & Review Invoices" },
-  expenses: { title: "Expenses Ledger" },
-  analytics: { title: "Spending Analytics" },
+  scan: { title: "Scan & Review" },
+  expenses: { title: "Expenses" },
+  analytics: { title: "Analytics" },
   budgets: { title: "Budgets & Alerts" },
 };
 
@@ -27,50 +34,124 @@ const PHASE5_VIEWS = {
 
 let scannerInitialized = false;
 let modalKeyHandler = null;
+let drawerKeyHandler = null;
+let drawerCloseCallback = null;
 
 function $(id) {
   return document.getElementById(id);
 }
 
 /**
- * Display a non-blocking toast notification inside #toast-container.
+ * Display a zero-overlap top-right frosted glass toast notification.
+ * Supports optional `{ undoLabel, onUndo, durationMs }` for deferred undo-delete.
  * @param {string} message
- * @param {"info"|"success"|"warning"|"error"} [type="info"]
+ * @param {"info"|"success"|"warning"|"error"|"danger"|{ type?: string, undoLabel?: string, onUndo?: () => void, durationMs?: number }} [typeOrOpts="info"]
+ * @returns {{ dismiss: () => void }}
  */
-export function showToast(message, type = "info") {
+export function showToast(message, typeOrOpts = "info") {
   const container = $("toast-container");
-  if (!container || !message) return;
+  if (!container || !message) {
+    return { dismiss: () => {} };
+  }
 
-  const normalizedType = ["info", "success", "warning", "error", "danger"].includes(type)
-    ? type
+  const opts = typeof typeOrOpts === "string" ? { type: typeOrOpts } : typeOrOpts || {};
+  const rawType = opts.type || "info";
+  const normalizedType = ["info", "success", "warning", "error", "danger"].includes(rawType)
+    ? rawType
     : "info";
+
+  const hasUndo = typeof opts.onUndo === "function" && Boolean(opts.undoLabel);
+  const durationMs = opts.durationMs || (hasUndo ? 5000 : normalizedType === "error" || normalizedType === "danger" ? 5500 : 3400);
+
   const toast = document.createElement("div");
   toast.className = `toast toast-${normalizedType}`;
-  toast.setAttribute("role", normalizedType === "error" || normalizedType === "danger" ? "alert" : "status");
+  toast.setAttribute(
+    "role",
+    normalizedType === "error" || normalizedType === "danger" ? "alert" : "status"
+  );
 
-  toast.innerHTML = `
-    <span class="toast-message">${escapeHtml(message)}</span>
-    <button type="button" class="btn btn-ghost btn-xs" aria-label="Dismiss notification">&times;</button>
-  `;
+  const messageSpan = document.createElement("span");
+  messageSpan.className = "toast-message";
+  messageSpan.textContent = String(message);
+  toast.appendChild(messageSpan);
 
-  const removeToast = () => {
+  let dismissed = false;
+  let remainingMs = durationMs;
+  let timerStartedAt = Date.now();
+  let timer = null;
+
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    clearTimeout(timer);
     if (!toast.isConnected) return;
     toast.classList.add("toast-exit");
     setTimeout(() => toast.remove(), 190);
   };
 
-  toast.querySelector("button")?.addEventListener("click", removeToast);
-  container.appendChild(toast);
+  if (hasUndo) {
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "btn btn-accent btn-xs pressable";
+    undoBtn.textContent = opts.undoLabel;
+    undoBtn.addEventListener("click", () => {
+      clearTimeout(timer);
+      playChime("undo");
+      opts.onUndo();
+      dismiss();
+    });
+    toast.appendChild(undoBtn);
 
-  const durationMs = normalizedType === "error" || normalizedType === "danger" ? 5500 : 3800;
-  setTimeout(removeToast, durationMs);
+    const bar = document.createElement("div");
+    bar.className = "undo-bar";
+    bar.style.animationDuration = `${durationMs}ms`;
+    toast.appendChild(bar);
+  } else {
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "btn btn-ghost btn-xs";
+    closeBtn.setAttribute("aria-label", "Dismiss notification");
+    closeBtn.innerHTML = "&times;";
+    closeBtn.addEventListener("click", dismiss);
+    toast.appendChild(closeBtn);
+  }
+
+  const startTimer = (ms) => {
+    timerStartedAt = Date.now();
+    timer = setTimeout(() => {
+      opts.onExpire?.();
+      dismiss();
+    }, Math.max(0, ms));
+  };
+
+  toast.addEventListener("mouseenter", () => {
+    if (dismissed) return;
+    clearTimeout(timer);
+    remainingMs = Math.max(250, remainingMs - (Date.now() - timerStartedAt));
+  });
+
+  toast.addEventListener("mouseleave", () => {
+    if (dismissed) return;
+    startTimer(remainingMs);
+  });
+
+  // Keep top-right toast stack calm (max 2 existing non-undo toasts)
+  const existing = [...container.querySelectorAll(".toast:not(.toast-exit)")];
+  for (const el of existing) {
+    if (container.querySelectorAll(".toast:not(.toast-exit)").length < 2) break;
+    if (!el.querySelector(".undo-bar")) {
+      el.remove();
+    }
+  }
+
+  container.appendChild(toast);
+  startTimer(durationMs);
+
+  return { dismiss };
 }
 
 /**
  * Open the shared accessible modal inside #modal-root.
- * @param {string} title
- * @param {string} html
- * @param {(modalEl: HTMLElement, closeFn: () => void) => void} [onMount]
  */
 export function openModal(title, html, onMount) {
   const root = $("modal-root");
@@ -100,15 +181,11 @@ export function openModal(title, html, onMount) {
   });
 
   backdrop?.addEventListener("click", (event) => {
-    if (event.target === backdrop) {
-      closeModal();
-    }
+    if (event.target === backdrop) closeModal();
   });
 
   modalKeyHandler = (event) => {
-    if (event.key === "Escape") {
-      closeModal();
-    }
+    if (event.key === "Escape") closeModal();
   };
   document.addEventListener("keydown", modalKeyHandler);
 
@@ -117,9 +194,6 @@ export function openModal(title, html, onMount) {
   }
 }
 
-/**
- * Close and clean up the active modal in #modal-root.
- */
 export function closeModal() {
   const root = $("modal-root");
   if (modalKeyHandler) {
@@ -132,8 +206,115 @@ export function closeModal() {
   root.setAttribute("aria-hidden", "true");
 }
 
+/**
+ * Open a slide-over inspector drawer on desktop (bottom-sheet on mobile <640px).
+ * Supports optional ↑/↓ keyboard navigation callbacks (`onPrev`, `onNext`).
+ */
+export function openDrawer({
+  title = "",
+  subtitle = "",
+  bodyHtml = "",
+  footerHtml = "",
+  onPrev = null,
+  onNext = null,
+  onClose = null,
+  onMount = null,
+} = {}) {
+  const root = $("drawer-root");
+  if (!root) return;
+
+  closeDrawer();
+  drawerCloseCallback = typeof onClose === "function" ? onClose : null;
+
+  const navBtns =
+    onPrev || onNext
+      ? `
+        <button type="button" class="icon-btn icon-btn-subtle" data-drawer-prev ${onPrev ? "" : "disabled"} aria-label="Previous invoice" title="Previous (↑)">&#8593;</button>
+        <button type="button" class="icon-btn icon-btn-subtle" data-drawer-next ${onNext ? "" : "disabled"} aria-label="Next invoice" title="Next (↓)">&#8595;</button>
+      `
+      : "";
+
+  root.innerHTML = `
+    <div class="drawer-backdrop" data-drawer-backdrop>
+      <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-dialog-title">
+        <div class="drawer-grabber" aria-hidden="true"></div>
+        <div class="drawer-header">
+          <div style="min-width:0;">
+            <h3 id="drawer-dialog-title" class="drawer-title">${escapeHtml(title)}</h3>
+            ${subtitle ? `<div class="drawer-subtitle">${subtitle}</div>` : ""}
+          </div>
+          <div class="toolbar-group" style="gap:4px; flex-shrink:0;">
+            ${navBtns}
+            <button type="button" class="icon-btn" data-drawer-close aria-label="Close inspector">&times;</button>
+          </div>
+        </div>
+        <div class="drawer-body">${bodyHtml}</div>
+        ${footerHtml ? `<div class="drawer-footer">${footerHtml}</div>` : ""}
+      </div>
+    </div>
+  `;
+  root.classList.remove("hidden");
+  root.setAttribute("aria-hidden", "false");
+
+  const panel = root.querySelector(".drawer-panel");
+  const backdrop = root.querySelector("[data-drawer-backdrop]");
+
+  root.querySelectorAll("[data-drawer-close]").forEach((btn) => {
+    btn.addEventListener("click", closeDrawer);
+  });
+  root.querySelector("[data-drawer-prev]")?.addEventListener("click", () => onPrev?.());
+  root.querySelector("[data-drawer-next]")?.addEventListener("click", () => onNext?.());
+
+  backdrop?.addEventListener("click", (event) => {
+    if (event.target === backdrop) closeDrawer();
+  });
+
+  drawerKeyHandler = (event) => {
+    const tag = (event.target?.tagName || "").toLowerCase();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeDrawer();
+    } else if (tag !== "input" && tag !== "textarea" && tag !== "select") {
+      if (event.key === "ArrowUp" && onPrev) {
+        event.preventDefault();
+        onPrev();
+      } else if (event.key === "ArrowDown" && onNext) {
+        event.preventDefault();
+        onNext();
+      }
+    }
+  };
+  document.addEventListener("keydown", drawerKeyHandler);
+
+  if (typeof onMount === "function" && panel) {
+    onMount(panel, closeDrawer);
+  }
+}
+
+export function closeDrawer() {
+  const root = $("drawer-root");
+  if (drawerKeyHandler) {
+    document.removeEventListener("keydown", drawerKeyHandler);
+    drawerKeyHandler = null;
+  }
+  const cb = drawerCloseCallback;
+  drawerCloseCallback = null;
+  if (root) {
+    root.innerHTML = "";
+    root.classList.add("hidden");
+    root.setAttribute("aria-hidden", "true");
+  }
+  if (cb) {
+    try {
+      cb();
+    } catch {
+      // Ignore cleanup callback errors
+    }
+  }
+}
+
 function applyTheme(theme) {
-  const resolved = theme === "dark" ? "dark" : "light";
+  const resolved = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = resolved;
   try {
     localStorage.setItem(THEME_STORAGE_KEY, resolved);
@@ -146,9 +327,62 @@ function applyTheme(theme) {
     toggleBtn.setAttribute("aria-pressed", String(resolved === "dark"));
     toggleBtn.setAttribute(
       "title",
-      resolved === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"
+      resolved === "dark" ? "Switch to Porcelain Light Theme" : "Switch to Obsidian Dark Theme"
     );
   }
+}
+
+function applySidebarCollapsed(collapsed) {
+  const flag = Boolean(collapsed);
+  document.documentElement.dataset.sidebarCollapsed = flag ? "true" : "false";
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(flag));
+  } catch {
+    // Ignore storage errors
+  }
+  const toggleBtn = $("btn-sidebar-toggle");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", String(!flag));
+  }
+}
+
+function syncSoundButton() {
+  const on = isSoundEnabled();
+  const btn = $("btn-sound-toggle");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", String(on));
+  btn.setAttribute(
+    "title",
+    on ? "UI sound cues active (click to mute)" : "Sound cues muted (click to enable)"
+  );
+}
+
+async function handleToggleTheme() {
+  const nextTheme = state.theme === "dark" ? "light" : "dark";
+  applyTheme(nextTheme);
+  setState({ theme: nextTheme });
+  playChime("pop");
+  window.dispatchEvent(new CustomEvent("theme:changed", { detail: { theme: nextTheme } }));
+
+  if (state.user && state.activeView === "dashboard") {
+    try {
+      await renderDashboard();
+    } catch (err) {
+      console.error("Failed to refresh dashboard theme:", err);
+    }
+  }
+}
+
+function handleToggleSidebar() {
+  const next = !state.sidebarCollapsed;
+  applySidebarCollapsed(next);
+  setState({ sidebarCollapsed: next });
+}
+
+function handleToggleSound() {
+  const on = toggleSound();
+  syncSoundButton();
+  showToast(on ? "Subtle sound cues enabled." : "Sound cues muted.", "info");
 }
 
 function syncBadges() {
@@ -190,7 +424,7 @@ function renderNotificationsPopover() {
               </div>
               <p class="notif-item-msg">${escapeHtml(alert.message)}</p>
               <div class="toolbar-group" style="justify-content: space-between; margin-top: 4px;">
-                <span class="muted" style="font-size: 0.75rem;">${escapeHtml(formatDate(alert.created_at))}</span>
+                <span class="muted" style="font-size: 0.74rem;">${escapeHtml(formatDate(alert.created_at))}</span>
                 <div class="toolbar-group">
                   <button type="button" class="btn btn-ghost btn-xs" data-alert-goto-budgets>View Budgets</button>
                   <button type="button" class="btn btn-secondary btn-xs" data-mark-read="${escapeHtml(alert.id)}">Mark Read</button>
@@ -245,10 +479,6 @@ function renderNotificationsPopover() {
   });
 }
 
-/**
- * Refresh unread alerts count and unread alert list from the backend.
- * @returns {Promise<number>}
- */
 export async function refreshAlertsBadge() {
   if (!getToken()) {
     setState({ unreadAlertsCount: 0, alerts: [] });
@@ -274,9 +504,6 @@ export async function refreshAlertsBadge() {
   return unreadCount;
 }
 
-/**
- * Load user profile label, categories, alerts, and initialize scanner after login.
- */
 export async function refreshUserBootstrap() {
   const userNameLabel = $("user-name-label");
   if (userNameLabel && state.user) {
@@ -297,63 +524,37 @@ export async function refreshUserBootstrap() {
     initScanner();
   }
 
-  syncBadges();
-}
-
-function renderPhase5Fallback(container, label) {
-  if (!container) return;
-  container.innerHTML = `
-    <div class="card">
-      <div class="card-body empty-state">
-        <h3 style="margin-bottom: 4px;">${escapeHtml(label)}</h3>
-        <p class="muted" style="max-width: 460px; margin-bottom: 8px;">
-          This module activates automatically as soon as its Phase 5 script is added.
-          You can scan invoices or review spending metrics on the Dashboard right now.
-        </p>
-        <div class="toolbar-group">
-          <button type="button" class="btn btn-primary" data-fallback-nav="scan">Scan Invoice</button>
-          <button type="button" class="btn btn-secondary" data-fallback-nav="dashboard">Back to Dashboard</button>
-        </div>
-      </div>
-    </div>
-  `;
-  container.querySelectorAll("[data-fallback-nav]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      navigateTo(btn.getAttribute("data-fallback-nav") || "dashboard");
-    });
+  initCommandPalette({
+    onToggleTheme: handleToggleTheme,
+    onToggleSidebar: handleToggleSidebar,
+    onToggleSound: handleToggleSound,
   });
+
+  initGlobalDrop(async (files) => {
+    await ingestExternalFiles(files);
+  });
+
+  syncBadges();
+  attachSpotlightCards(document);
 }
 
 async function loadPhase5View(viewName, container) {
   const cfg = PHASE5_VIEWS[viewName];
   if (!cfg || !container) return;
 
-  let mod = null;
-  try {
-    mod = await import(cfg.path);
-  } catch {
-    renderPhase5Fallback(container, cfg.label);
-    return;
-  }
-
+  const mod = await import(cfg.path);
   const renderFn = mod?.[cfg.exportName] || mod?.default;
-  if (typeof renderFn !== "function") {
-    renderPhase5Fallback(container, cfg.label);
-    return;
+  if (typeof renderFn === "function") {
+    await renderFn(container);
   }
-
-  await renderFn(container);
 }
 
-/**
- * Navigate to a top-level view section and render its content.
- * @param {"dashboard"|"scan"|"expenses"|"analytics"|"budgets"} viewName
- */
 export async function navigateTo(viewName) {
   const targetView = Object.prototype.hasOwnProperty.call(VIEW_META, viewName)
     ? viewName
     : "dashboard";
 
+  closeDrawer();
   setState({ activeView: targetView });
 
   const pageTitle = $("page-title");
@@ -394,6 +595,7 @@ export async function navigateTo(viewName) {
       const sectionEl = $(`view-${targetView}`);
       await loadPhase5View(targetView, sectionEl);
     }
+    attachSpotlightCards(document);
   } catch (err) {
     console.error(`Error rendering view '${targetView}':`, err);
     showToast(err.message || `Failed to load ${VIEW_META[targetView].title}.`, "error");
@@ -404,27 +606,21 @@ function bindShellEvents() {
   document.querySelectorAll("[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const view = btn.getAttribute("data-view");
-      if (view) {
-        navigateTo(view);
-      }
+      if (view) navigateTo(view);
     });
   });
 
-  $("btn-quick-scan")?.addEventListener("click", () => {
-    navigateTo("scan");
-  });
+  $("btn-quick-scan")?.addEventListener("click", () => navigateTo("scan"));
+  $("btn-theme-toggle")?.addEventListener("click", handleToggleTheme);
+  $("btn-sidebar-toggle")?.addEventListener("click", handleToggleSidebar);
+  $("btn-sound-toggle")?.addEventListener("click", handleToggleSound);
 
-  $("btn-theme-toggle")?.addEventListener("click", async () => {
-    const nextTheme = state.theme === "dark" ? "light" : "dark";
-    applyTheme(nextTheme);
-    setState({ theme: nextTheme });
-    window.dispatchEvent(new CustomEvent("theme:changed", { detail: { theme: nextTheme } }));
-
-    if (state.user && state.activeView === "dashboard") {
-      try {
-        await renderDashboard();
-      } catch (err) {
-        console.error("Failed to refresh dashboard theme:", err);
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+      const tag = (event.target?.tagName || "").toLowerCase();
+      if (tag !== "input" && tag !== "textarea") {
+        event.preventDefault();
+        handleToggleSidebar();
       }
     }
   });
@@ -472,6 +668,9 @@ async function handleAuthenticated() {
 
 async function bootstrapApplication() {
   applyTheme(state.theme);
+  applySidebarCollapsed(state.sidebarCollapsed);
+  syncSoundButton();
+  attachSpotlightCards(document);
   subscribe(syncBadges);
   bindShellEvents();
   initAuth(handleAuthenticated);

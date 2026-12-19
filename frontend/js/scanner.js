@@ -4,6 +4,7 @@
 
 import { apiGet, apiUpload, fetchAuthBlobUrl } from "./api.js";
 import { renderReviewQueue } from "./review.js";
+import { hapticPulse, playChime } from "./sound_haptics.js";
 import { escapeHtml, setState, state, subscribe } from "./state.js";
 import { closeModal, openModal, showToast } from "./app.js";
 
@@ -164,6 +165,8 @@ async function runBatchExtraction() {
     }
 
     clearPendingItems();
+    playChime("scan");
+    hapticPulse(12);
 
     const existingQueue = Array.isArray(state.reviewQueue) ? state.reviewQueue : [];
     const startIndex = existingQueue.length;
@@ -527,6 +530,21 @@ export function initScanner() {
 }
 
 /**
+ * Ingest files dropped anywhere on the browser window via global_drop.js.
+ * @param {File[]|FileList} fileList
+ */
+export async function ingestExternalFiles(fileList) {
+  if (!fileList || fileList.length === 0) return;
+  const added = addFilesToQueue(fileList);
+  if (added === 0) return;
+  playChime("pop");
+  await renderScanner();
+  if (!isExtracting && pendingItems.length > 0) {
+    await runBatchExtraction();
+  }
+}
+
+/**
  * Render the multi-file upload, camera scanner, and pending queue UI into #scanner-panel.
  */
 export async function renderScanner() {
@@ -644,16 +662,28 @@ export async function renderScanner() {
             <div class="upload-queue-list">${queueItemsHtml}</div>
             ${
               isExtracting
-                ? `
-                  <div class="alert-box alert-info" role="status">
-                    <div style="display:flex; align-items:center; gap:10px;">
-                      <span class="spinner" aria-hidden="true"></span>
-                      <span>
-                        Extracting ${pendingItems.length} invoice${pendingItems.length === 1 ? "" : "s"} &mdash; running OCR, GST parser, ML categorizer &amp; duplicate guard...
-                      </span>
-                    </div>
-                  </div>
-                `
+                ? (() => {
+                    const firstThumb = pendingItems.find((i) => !i.isPdf && i.thumbUrl)?.thumbUrl || "";
+                    return `
+                      <div class="laser-stage" role="status">
+                        <div class="laser-preview-box">
+                          ${
+                            firstThumb
+                              ? `<img src="${escapeHtml(firstThumb)}" alt="Scanning receipt" />`
+                              : `<div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#0f172a; font-family:var(--font-mono); font-size:0.72rem; font-weight:700;">PDF</div>`
+                          }
+                          <div class="laser-line" aria-hidden="true"></div>
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:4px;">
+                          <strong style="font-size:0.9rem;">Scanning ${pendingItems.length} invoice${pendingItems.length === 1 ? "" : "s"}…</strong>
+                          <span class="muted" style="font-size:0.8rem;">
+                            Reading text locally, parsing GSTIN/line items, categorizing, and checking for duplicates.
+                          </span>
+                          <span class="badge badge-primary" style="align-self:flex-start; margin-top:2px;">Zero Auto-Save • Staging Only</span>
+                        </div>
+                      </div>
+                    `;
+                  })()
                 : ""
             }
           </div>
@@ -676,6 +706,22 @@ export async function renderScanner() {
 
   scannerPanel.innerHTML = `
     <div style="display:flex; flex-direction:column; gap:18px;">
+      <div class="guided-ribbon" aria-label="Invoice capture progress">
+        <div class="guided-step is-active">
+          <span class="guided-step-num">1</span>
+          <span>Drop or Capture</span>
+        </div>
+        <div class="guided-line" aria-hidden="true"></div>
+        <div class="guided-step">
+          <span class="guided-step-num">2</span>
+          <span>Quick Verify</span>
+        </div>
+        <div class="guided-line" aria-hidden="true"></div>
+        <div class="guided-step">
+          <span class="guided-step-num">3</span>
+          <span>Saved &amp; Tracked</span>
+        </div>
+      </div>
       ${resumeBannerHtml}
       ${errorBannerHtml}
 

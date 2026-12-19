@@ -14,14 +14,18 @@ import {
   apiPut,
   downloadAuthFile,
   fetchAuthBlobUrl,
+  getToken,
 } from "./api.js";
 import {
+  closeDrawer,
   closeModal,
   navigateTo,
+  openDrawer,
   openModal,
   refreshAlertsBadge,
   showToast,
 } from "./app.js";
+import { hapticPulse, playChime } from "./sound_haptics.js";
 import {
   escapeHtml,
   formatCurrency,
@@ -29,6 +33,249 @@ import {
   getCategoryById,
   state,
 } from "./state.js";
+import { emptyStateSvgHtml, skeletonTableRowsHtml } from "./ui_fx.js";
+
+const pendingDeletes = new Map();
+let pagehideFlushBound = false;
+let cmdkDetailListenerBound = false;
+let activeCatPopover = null;
+let activeCatPopoverClose = null;
+
+function flushPendingDeletesOnUnload() {
+  for (const [id, entry] of pendingDeletes.entries()) {
+    clearTimeout(entry.timer);
+    pendingDeletes.delete(id);
+    try {
+      const token = getToken();
+      fetch(`/api/expenses/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        keepalive: true,
+      });
+    } catch {
+      // Best-effort flush on tab close
+    }
+  }
+}
+
+function closeCategoryQuickPicker() {
+  if (activeCatPopover) {
+    activeCatPopover.remove();
+    activeCatPopover = null;
+  }
+  if (activeCatPopoverClose) {
+    document.removeEventListener("click", activeCatPopoverClose);
+    document.removeEventListener("keydown", activeCatPopoverClose);
+    activeCatPopoverClose = null;
+  }
+}
+
+function openCategoryQuickPicker(anchorBtn, expense) {
+  closeCategoryQuickPicker();
+  const categories = Array.isArray(state.categories) ? state.categories : [];
+  if (categories.length === 0) return;
+
+  const pop = document.createElement("div");
+  pop.className = "cat-popover";
+  pop.setAttribute("role", "menu");
+  pop.innerHTML = `
+    <div class="cat-popover-title">Quick Re-Tag</div>
+    ${categories
+      .map(
+        (cat) => `
+      <button type="button" class="cat-popover-opt ${
+        Number(cat.id) === Number(expense.category_id) ? "active" : ""
+      }" data-qcat-id="${escapeHtml(cat.id)}">
+        <span class="category-dot" style="background:${escapeHtml(cat.color || "#10b981")};"></span>
+        <span>${escapeHtml(cat.name)}</span>
+      </button>
+    `
+      )
+      .join("")}
+  `;
+  document.body.appendChild(pop);
+  activeCatPopover = pop;
+
+  const rect = anchorBtn.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const top = Math.min(window.innerHeight - popRect.height - 12, rect.bottom + 6);
+  const left = Math.min(window.innerWidth - popRect.width - 12, Math.max(12, rect.left));
+  pop.style.top = `${Math.max(12, top)}px`;
+  pop.style.left = `${left}px`;
+
+  pop.querySelectorAll("[data-qcat-id]").forEach((opt) => {
+    opt.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const newCatId = Number(opt.getAttribute("data-qcat-id"));
+      const cat = getCategoryById(newCatId);
+      closeCategoryQuickPicker();
+      if (!cat || Number(expense.category_id) === newCatId) return;
+
+      const payload = {
+        merchant_name: expense.merchant_name,
+        invoice_number: expense.invoice_number || null,
+        invoice_date: expense.invoice_date,
+        currency: expense.currency || "INR",
+        category_id: newCatId,
+        subtotal: Number(expense.subtotal ?? 0),
+        cgst_amount: Number(expense.cgst_amount ?? 0),
+        sgst_amount: Number(expense.sgst_amount ?? 0),
+        igst_amount: Number(expense.igst_amount ?? 0),
+        other_tax_amount: Number(expense.other_tax_amount ?? 0),
+        total_tax: Number(expense.total_tax ?? 0),
+        total_amount: Number(expense.total_amount ?? 0),
+        gstin: expense.gstin || null,
+        payment_method: expense.payment_method || "UPI",
+        notes: expense.notes || null,
+        line_items: Array.isArray(expense.line_items)
+          ? expense.line_items.map((li, idx) => ({
+              description: li.description,
+              quantity: Number(li.quantity ?? 1),
+              unit_price: Number(li.unit_price ?? 0),
+              tax_rate: Number(li.tax_rate ?? 0),
+              total_price: Number(li.total_price ?? 0),
+              sort_order: Number(li.sort_order ?? idx),
+            }))
+          : [],
+      };
+      try {
+        const updated = await apiPut(`/api/expenses/${encodeURIComponent(expense.id)}`, payload);
+        expenseMap.set(Number(updated.id), updated);
+        await refreshAlertsBadge();
+        playChime("pop");
+        showToast(`Re-tagged "${updated.merchant_name}" to ${cat.name}.`, "success");
+        await loadExpenses();
+      } catch (err) {
+        showToast(err?.message || "Failed to update category.", "error");
+      }
+    });
+  });
+
+  activeCatPopoverClose = (event) => {
+    if (event.type === "keydown" && event.key !== "Escape") return;
+    if (event.type === "click" && pop.contains(event.target)) return;
+    closeCategoryQuickPicker();
+  };
+  setTimeout(() => {
+    if (activeCatPopover === pop) {
+      document.addEventListener("click", activeCatPopoverClose);
+      document.addEventListener("keydown", activeCatPopoverClose);
+    }
+  }, 0);
+}
+
+function renderActiveFilterChipsHtml() {
+  const chips = [];
+  if (filters.q.trim()) {
+    chips.push({ key: "q", label: `Search: "${filters.q.trim()}"` });
+  }
+  if (filters.category_id) {
+    const cat = getCategoryById(Number(filters.category_id));
+    chips.push({ key: "category_id", label: `Category: ${cat?.name || filters.category_id}` });
+  }
+  if (filters.start_date) {
+    chips.push({ key: "start_date", label: `From: ${filters.start_date}` });
+  }
+  if (filters.end_date) {
+    chips.push({ key: "end_date", label: `To: ${filters.end_date}` });
+  }
+  if (filters.currency) {
+    chips.push({ key: "currency", label: `Currency: ${filters.currency}` });
+  }
+  if (filters.has_tax === "true") {
+    chips.push({ key: "has_tax", label: "With Tax / GST" });
+  } else if (filters.has_tax === "false") {
+    chips.push({ key: "has_tax", label: "No Tax" });
+  }
+  if (chips.length === 0) return "";
+  return chips
+    .map(
+      (chip) =>
+        `<span class="filter-chip"><span>${escapeHtml(chip.label)}</span><button type="button" data-clear-chip="${escapeHtml(
+          chip.key
+        )}" aria-label="Remove ${escapeHtml(chip.label)} filter">&times;</button></span>`
+    )
+    .join("");
+}
+
+function syncActiveFilterChips() {
+  const mount = $("expenses-active-chips");
+  if (!mount) return;
+  mount.innerHTML = renderActiveFilterChipsHtml();
+  mount.querySelectorAll("[data-clear-chip]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.getAttribute("data-clear-chip");
+      if (!key) return;
+      filters[key] = "";
+      filters.page = 1;
+      syncToolbarControlValues();
+      syncActiveFilterChips();
+      loadExpenses();
+    });
+  });
+}
+
+function scheduleUndoDelete(expense) {
+  const id = Number(expense.id);
+  if (pendingDeletes.has(id)) return;
+
+  // Hide matching row/card immediately for zero-lag tactile feel
+  const els = document.querySelectorAll(`[data-expense-id="${id}"]:not(button)`);
+  els.forEach((el) => {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(-12px)";
+    setTimeout(() => el.classList.add("hidden"), 180);
+  });
+
+  hapticPulse(10);
+  playChime("undo");
+
+  const entry = {
+    expense,
+    timer: null,
+  };
+
+  const commitDelete = async () => {
+    if (!pendingDeletes.has(id)) return;
+    pendingDeletes.delete(id);
+    try {
+      await apiDelete(`/api/expenses/${encodeURIComponent(id)}`);
+      await refreshAlertsBadge();
+      if (lastPageData && Array.isArray(lastPageData.items)) {
+        if (lastPageData.items.length <= 1 && filters.page > 1) {
+          filters.page -= 1;
+        }
+      }
+      await loadExpenses();
+    } catch (err) {
+      showToast(err?.message || "Failed to delete expense.", "error");
+      els.forEach((el) => {
+        el.classList.remove("hidden");
+        el.style.opacity = "1";
+        el.style.transform = "";
+      });
+    }
+  };
+
+  pendingDeletes.set(id, entry);
+
+  showToast(`Removed "${expense.merchant_name || "expense"}"`, {
+    type: "info",
+    undoLabel: "Undo",
+    durationMs: 5000,
+    onUndo: () => {
+      pendingDeletes.delete(id);
+      els.forEach((el) => {
+        el.classList.remove("hidden");
+        requestAnimationFrame(() => {
+          el.style.opacity = "1";
+          el.style.transform = "";
+        });
+      });
+    },
+    onExpire: commitDelete,
+  });
+}
 
 const CURRENCY_OPTIONS = ["INR", "USD", "EUR", "GBP"];
 const PAYMENT_METHODS = [
@@ -541,22 +788,18 @@ function renderLedgerContentHtml(data) {
     const filtered = hasActiveFilters();
     return `
       <div class="card">
-        <div class="empty-state-card">
-          <h3>${filtered ? "No matching invoices found" : "No expenses recorded yet"}</h3>
-          <p>
-            ${
-              filtered
-                ? "Try broadening your search query, date range, currency, or tax filters."
-                : "Upload or scan your first invoice receipt, or record a manual expense entry."
-            }
-          </p>
-          <div class="empty-state-actions">
-            ${
-              filtered
-                ? `<button type="button" class="btn btn-secondary btn-sm" data-empty-clear>Clear Filters</button>`
-                : `<button type="button" class="btn btn-primary btn-sm" data-empty-scan>+ Scan Invoice</button>`
-            }
-            <button type="button" class="btn ${filtered ? "btn-primary" : "btn-secondary"} btn-sm" data-empty-add>
+        <div class="card-body">
+          ${emptyStateSvgHtml(
+            filtered ? "search" : "invoices",
+            filtered ? "No matching invoices found" : "No expenses recorded yet",
+            filtered
+              ? "Try broadening your search, date range, currency, or tax filters."
+              : "Drop a receipt or PDF anywhere on this window, or add an expense manually.",
+            filtered ? "Clear Filters" : "+ Scan Invoice",
+            filtered ? "data-empty-clear" : "data-empty-scan"
+          )}
+          <div class="empty-state-actions" style="margin-top:-12px; padding-bottom:18px;">
+            <button type="button" class="btn btn-secondary btn-sm pressable" data-empty-add>
               + Add Manual Expense
             </button>
           </div>
@@ -605,10 +848,16 @@ function renderLedgerContentHtml(data) {
             }
           </td>
           <td>
-            <span class="category-chip">
+            <button
+              type="button"
+              class="category-chip pressable"
+              data-quick-cat-expense="${escapeHtml(exp.id)}"
+              title="Click to quick re-tag category"
+            >
               <span class="category-dot" style="background:${escapeHtml(cat.color)};"></span>
               <span>${escapeHtml(cat.name)}</span>
-            </span>
+              <span aria-hidden="true" style="opacity:0.65; font-size:0.7rem;">&#9662;</span>
+            </button>
           </td>
           <td style="white-space:nowrap;">${escapeHtml(formatDate(exp.invoice_date))}</td>
           <td>
@@ -629,18 +878,18 @@ function renderLedgerContentHtml(data) {
             <div class="muted" style="font-size:0.7rem;">${escapeHtml(exp.currency || "INR")}</div>
           </td>
           <td class="num-col" style="white-space:nowrap;">
-            <div class="toolbar-group" style="justify-content:flex-end; gap:6px;">
+            <div class="row-actions-quiet" style="justify-content:flex-end;">
               <button
                 type="button"
-                class="btn btn-secondary btn-xs"
+                class="btn btn-secondary btn-xs pressable"
                 data-action="view"
                 data-expense-id="${escapeHtml(exp.id)}"
               >
-                View Invoice
+                Inspect
               </button>
               <button
                 type="button"
-                class="btn btn-outline btn-xs"
+                class="btn btn-outline btn-xs pressable"
                 data-action="edit"
                 data-expense-id="${escapeHtml(exp.id)}"
               >
@@ -648,7 +897,7 @@ function renderLedgerContentHtml(data) {
               </button>
               <button
                 type="button"
-                class="btn btn-danger btn-xs"
+                class="btn btn-danger btn-xs pressable"
                 data-action="delete"
                 data-expense-id="${escapeHtml(exp.id)}"
               >
@@ -1060,12 +1309,39 @@ function renderExpenseDetailModal(expense) {
     </div>
   `;
 
-  openModal(
-    `Invoice Details — ${expense.merchant_name || `#${expense.id}`}`,
-    html,
-    (dialogEl, closeFn) => {
-      dialogEl.classList.add("modal-lg");
+  const footerHtml = `
+    <div class="toolbar-group">
+      <button type="button" id="btn-detail-edit" class="btn btn-secondary btn-sm pressable">Edit Expense</button>
+      <button type="button" id="btn-detail-delete" class="btn btn-danger btn-sm pressable">Delete</button>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm pressable" data-drawer-close>Done</button>
+  `;
 
+  // Compute adjacent invoices for ↑/↓ keyboard navigation inside the drawer
+  const visibleIds = Array.from(expenseMap.keys());
+  const curIdx = visibleIds.indexOf(Number(expense.id));
+  const prevExpense = curIdx > 0 ? expenseMap.get(visibleIds[curIdx - 1]) : null;
+  const nextExpense =
+    curIdx >= 0 && curIdx < visibleIds.length - 1
+      ? expenseMap.get(visibleIds[curIdx + 1])
+      : null;
+
+  const cleanedHtml = html.replace(
+    /<!-- Modal Footer Actions -->[\s\S]*?<\/div>\s*<\/div>\s*$/,
+    "</div>"
+  );
+
+  openDrawer({
+    title: expense.merchant_name || `Expense #${expense.id}`,
+    subtitle: `${expense.invoice_number ? `Inv #${escapeHtml(expense.invoice_number)} &middot; ` : ""}${escapeHtml(
+      formatDate(expense.invoice_date)
+    )} &middot; <span class="mono">↑/↓ Flip</span>`,
+    bodyHtml: cleanedHtml,
+    footerHtml,
+    onPrev: prevExpense ? () => renderExpenseDetailModal(prevExpense) : null,
+    onNext: nextExpense ? () => renderExpenseDetailModal(nextExpense) : null,
+    onClose: () => cleanupDetailResources(),
+    onMount: (dialogEl, closeFn) => {
       let closed = false;
       const transform = { zoom: 1, rotation: 0 };
 
@@ -1074,20 +1350,6 @@ function renderExpenseDetailModal(expense) {
         closed = true;
         cleanupDetailResources();
       };
-
-      const modalRoot = $("modal-root");
-      if (modalRoot && typeof MutationObserver === "function") {
-        activeDetailObserver = new MutationObserver(() => {
-          if (!dialogEl.isConnected) {
-            cleanup();
-          }
-        });
-        activeDetailObserver.observe(modalRoot, { childList: true });
-      }
-
-      dialogEl.querySelectorAll("[data-modal-close]").forEach((btn) => {
-        btn.addEventListener("click", cleanup);
-      });
 
       const applyTransform = () => {
         const img = dialogEl.querySelector("#detail-preview-img");
@@ -1098,7 +1360,7 @@ function renderExpenseDetailModal(expense) {
         if (transform.zoom === 1) {
           img.style.width = "auto";
           img.style.maxWidth = "100%";
-          img.style.maxHeight = "42vh";
+          img.style.maxHeight = "38vh";
         } else {
           img.style.maxWidth = "none";
           img.style.maxHeight = "none";
@@ -1153,9 +1415,7 @@ function renderExpenseDetailModal(expense) {
         }
       };
 
-      if (hasPreview) {
-        loadPreview();
-      }
+      if (hasPreview) loadPreview();
 
       dialogEl.querySelector("#btn-detail-zoom-in")?.addEventListener("click", () => {
         transform.zoom = Math.min(3, +(transform.zoom + 0.25).toFixed(2));
@@ -1206,10 +1466,10 @@ function renderExpenseDetailModal(expense) {
       dialogEl.querySelector("#btn-detail-delete")?.addEventListener("click", () => {
         cleanup();
         closeFn();
-        openDeleteExpenseModal(expense);
+        scheduleUndoDelete(expense);
       });
-    }
-  );
+    },
+  });
 }
 
 function renderFormLineItemsRows(lineItems) {
@@ -1943,8 +2203,17 @@ function bindLedgerEvents(ledgerMount) {
       } else if (action === "edit") {
         openExpenseFormModal("edit", expense);
       } else if (action === "delete") {
-        openDeleteExpenseModal(expense);
+        scheduleUndoDelete(expense);
       }
+    });
+  });
+
+  ledgerMount.querySelectorAll("[data-quick-cat-expense]").forEach((chip) => {
+    chip.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const id = Number(chip.getAttribute("data-quick-cat-expense"));
+      const expense = expenseMap.get(id);
+      if (expense) openCategoryQuickPicker(chip, expense);
     });
   });
 
@@ -2041,15 +2310,11 @@ async function loadExpenses() {
   const reqSeq = ++fetchSeq;
 
   if (!lastPageData) {
-    ledgerMount.innerHTML = `
-      <div class="card">
-        <div class="empty-state">
-          <span class="spinner" aria-hidden="true"></span>
-          <span class="muted">Loading expenses ledger...</span>
-        </div>
-      </div>
-    `;
+    ledgerMount.innerHTML = `<div class="card"><div class="card-body" style="display:flex; flex-direction:column; gap:10px;">${skeletonTableRowsHtml(
+      5
+    )}</div></div>`;
   }
+  syncActiveFilterChips();
 
   try {
     const data = await apiGet("/api/expenses", buildFilterParams({ includePaging: true }));
@@ -2124,6 +2389,33 @@ export async function renderExpenses(container) {
 
   ensureScopedStyles();
   cleanupDetailResources();
+  closeCategoryQuickPicker();
+
+  if (!pagehideFlushBound) {
+    pagehideFlushBound = true;
+    window.addEventListener("pagehide", flushPendingDeletesOnUnload);
+  }
+  if (!cmdkDetailListenerBound) {
+    cmdkDetailListenerBound = true;
+    window.addEventListener("expenses:open-detail", async (event) => {
+      const targetId = Number(event?.detail?.id);
+      if (!targetId) return;
+      const existing = expenseMap.get(targetId);
+      if (existing) {
+        renderExpenseDetailModal(existing);
+        return;
+      }
+      try {
+        const fetched = await apiGet(`/api/expenses/${encodeURIComponent(targetId)}`);
+        if (fetched?.id) {
+          expenseMap.set(Number(fetched.id), fetched);
+          renderExpenseDetailModal(fetched);
+        }
+      } catch {
+        // Ignore missing invoice
+      }
+    });
+  }
 
   const currentUserId = state.user?.id ?? null;
   if (currentUserId !== lastUserId) {
@@ -2266,6 +2558,7 @@ export async function renderExpenses(container) {
             Clear Filters
           </button>
         </div>
+        <div id="expenses-active-chips" class="filter-chips-bar" style="margin-top:8px;"></div>
       </div>
     </div>
 

@@ -20,6 +20,32 @@ import {
   showToast,
   navigateTo,
 } from "./app.js";
+import { hapticPulse, playChime } from "./sound_haptics.js";
+
+const SPLIT_STORAGE_KEY = "iet_review_split_pct";
+let reviewShortcutsBound = false;
+
+function readSplitPct() {
+  try {
+    const val = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
+    if (Number.isFinite(val) && val >= 28 && val <= 62) return val;
+  } catch {
+    // ignore
+  }
+  return 42;
+}
+
+function saveSplitPct(pct) {
+  try {
+    localStorage.setItem(SPLIT_STORAGE_KEY, String(pct.toFixed(1)));
+  } catch {
+    // ignore
+  }
+}
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+}
 
 const CURRENCY_OPTIONS = ["INR", "USD", "EUR", "GBP"];
 const PAYMENT_METHODS = [
@@ -837,6 +863,25 @@ async function confirmCurrentDraft(draft, forceOverride = false) {
     }
 
     cleanupDraftResources(draft.draft_id);
+    playChime("save");
+    hapticPulse(14);
+
+    // Animated Verified & Saved stamp feedback before advancing queue
+    const previewCanvas = $("review-preview-canvas");
+    if (previewCanvas && !prefersReducedMotion()) {
+      const overlay = document.createElement("div");
+      overlay.className = "verified-stamp-overlay";
+      overlay.innerHTML = `
+        <div class="verified-stamp">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <span>VERIFIED &amp; SAVED</span>
+        </div>
+      `;
+      previewCanvas.appendChild(overlay);
+      await new Promise((resolve) => setTimeout(resolve, 440));
+    }
 
     const remaining = (state.reviewQueue || []).filter((d) => d.draft_id !== draft.draft_id);
     const nextIndex =
@@ -939,8 +984,59 @@ export async function renderReviewQueue() {
       `
       : "";
 
+  const reviewFields = [
+    "merchant_name",
+    "invoice_number",
+    "invoice_date",
+    "total_amount",
+    "total_tax",
+    "gstin",
+  ];
+  const needsAttentionCount = reviewFields.filter((f) => {
+    const lvl = getConfidenceInfo(draft, f).level;
+    return lvl === "low" || lvl === "medium";
+  }).length;
+  const smartBannerHtml =
+    needsAttentionCount === 0
+      ? `
+        <div class="smart-review-banner" role="status">
+          <div style="display:flex; align-items:center; gap:9px;">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--primary-text)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            <span><strong>All clear</strong> — every extracted field looks high-confidence. Give it a quick glance and confirm.</span>
+          </div>
+          <kbd class="kbd-chip">Ctrl+↵</kbd>
+        </div>
+      `
+      : `
+        <div class="smart-review-banner needs-review" role="status">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span><strong>${needsAttentionCount} field${needsAttentionCount === 1 ? "" : "s"} need${needsAttentionCount === 1 ? "s" : ""} your eyes</strong> — highlighted below before saving.</span>
+          </div>
+          <kbd class="kbd-chip">Ctrl+↵</kbd>
+        </div>
+      `;
+  const splitPct = readSplitPct();
+
   reviewPanel.innerHTML = `
-    <div style="display:flex; flex-direction:column; gap:18px;">
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div class="guided-ribbon" aria-label="Invoice verification progress">
+        <div class="guided-step is-done">
+          <span class="guided-step-num">&#10003;</span>
+          <span>Drop or Capture</span>
+        </div>
+        <div class="guided-line" aria-hidden="true"></div>
+        <div class="guided-step is-active">
+          <span class="guided-step-num">2</span>
+          <span>Quick Verify (${safeIndex + 1} of ${queue.length})</span>
+        </div>
+        <div class="guided-line" aria-hidden="true"></div>
+        <div class="guided-step">
+          <span class="guided-step-num">3</span>
+          <span>Saved &amp; Tracked</span>
+        </div>
+      </div>
+
       <!-- Queue Stepper Header -->
       <div class="review-stepper">
         <div class="toolbar-group">
@@ -991,57 +1087,59 @@ export async function renderReviewQueue() {
         </div>
       </div>
 
-      <!-- Split-Pane Review Body -->
-      <div class="review-layout">
+      <!-- Resizable Split-Pane Review Body -->
+      <div id="review-split-container" class="review-layout" style="--review-split-pct:${splitPct}%;">
         <!-- Left Pane: Authenticated Preview + OCR Metadata -->
         <div class="review-preview-pane">
-          <div class="card">
-            <div class="card-header">
-              <div class="preview-toolbar" style="width:100%;">
-                <span class="badge ${ocrMeta.cls}">${escapeHtml(ocrMeta.label)}</span>
-                <div class="toolbar-group">
-                  <button type="button" id="btn-preview-zoom-out" class="btn btn-secondary btn-xs" title="Zoom Out">&minus;</button>
-                  <span id="review-zoom-label" class="mono" style="font-size:0.8rem; min-width:44px; text-align:center;">
-                    ${Math.round(transform.zoom * 100)}%
-                  </span>
-                  <button type="button" id="btn-preview-zoom-in" class="btn btn-secondary btn-xs" title="Zoom In">+</button>
-                  <button type="button" id="btn-preview-reset" class="btn btn-ghost btn-xs">Reset</button>
-                  <button type="button" id="btn-preview-rotate" class="btn btn-secondary btn-xs" title="Rotate 90 degrees">Rotate 90&deg;</button>
+          <div class="review-preview-sticky">
+            <div class="card">
+              <div class="card-header">
+                <div class="preview-toolbar" style="width:100%;">
+                  <span class="badge ${ocrMeta.cls}">${escapeHtml(ocrMeta.label)}</span>
+                  <div class="toolbar-group" style="gap:6px;">
+                    <button type="button" id="btn-preview-zoom-out" class="btn btn-secondary btn-xs" title="Zoom Out (Alt+-)">&minus;</button>
+                    <span id="review-zoom-label" class="mono" style="font-size:0.78rem; min-width:44px; text-align:center;">
+                      ${Math.round(transform.zoom * 100)}%
+                    </span>
+                    <button type="button" id="btn-preview-zoom-in" class="btn btn-secondary btn-xs" title="Zoom In (Alt+=)">+</button>
+                    <button type="button" id="btn-preview-reset" class="btn btn-ghost btn-xs">Reset</button>
+                    <button type="button" id="btn-preview-rotate" class="btn btn-secondary btn-xs" title="Rotate 90 degrees (Alt+R)">Rotate 90&deg;</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="review-preview-canvas" class="preview-canvas">
+                  <span class="spinner" aria-label="Loading preview"></span>
                 </div>
               </div>
             </div>
-            <div class="card-body">
-              <div id="review-preview-canvas" class="preview-canvas">
-                <span class="spinner" aria-label="Loading preview"></span>
-              </div>
-            </div>
+
+            ${warningsHtml}
+
+            <details class="raw-ocr-details">
+              <summary>Raw OCR Text (${escapeHtml((draft.raw_ocr_text || "").length)} chars)</summary>
+              <pre>${escapeHtml(draft.raw_ocr_text || "(No OCR text extracted)")}</pre>
+            </details>
           </div>
-
-          ${warningsHtml}
-
-          <details class="raw-ocr-details">
-            <summary>Raw OCR Text (${escapeHtml((draft.raw_ocr_text || "").length)} chars)</summary>
-            <pre>${escapeHtml(draft.raw_ocr_text || "(No OCR text extracted)")}</pre>
-          </details>
         </div>
+
+        <div id="review-split-handle" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Drag to resize preview and form panes" title="Drag to resize panes"></div>
 
         <!-- Right Pane: Editable Confirmation Form -->
         <div class="review-form-pane">
-          <div id="duplicate-warning-slot">
-            ${buildDuplicateBannerHtml(draft, working)}
-          </div>
+          <form id="review-confirm-form" style="display:flex; flex-direction:column; flex:1;" novalidate>
+            <div class="review-form-scroll">
+              ${smartBannerHtml}
+              <div id="duplicate-warning-slot">
+                ${buildDuplicateBannerHtml(draft, working)}
+              </div>
 
-          <form id="review-confirm-form" class="card" novalidate>
-            <div class="card-header">
               <div>
                 <h2 class="card-title">Verify &amp; Edit Extracted Details</h2>
                 <p class="card-subtitle">
-                  Fields flagged <span class="conf-badge conf-low">low</span> need manual verification before saving.
+                  Confirm totals, tax breakdown, and category. Keyboard: <kbd class="kbd-chip">Ctrl+↵</kbd> Save · <kbd class="kbd-chip">Alt+R</kbd> Rotate
                 </p>
               </div>
-            </div>
-
-            <div class="card-body" style="display:flex; flex-direction:column; gap:16px;">
               <!-- Merchant & Invoice Metadata -->
               <div class="form-grid-2">
                 <div class="form-group ${getConfidenceGroupClass(draft, "merchant_name")}">
@@ -1259,17 +1357,21 @@ export async function renderReviewQueue() {
               </div>
             </div>
 
-            <div class="card-footer">
-              <button type="button" id="btn-footer-discard" class="btn btn-outline" ${
+            <div class="review-sticky-bar">
+              <button type="button" id="btn-footer-discard" class="btn btn-danger btn-sm pressable" ${
                 isSubmitting ? "disabled" : ""
               }>
                 Discard Draft
               </button>
-              <button type="submit" id="btn-footer-confirm" class="btn btn-primary" ${
-                isSubmitting ? "disabled" : ""
-              }>
-                Confirm &amp; Save Expense
-              </button>
+              <div class="toolbar-group">
+                <span class="muted" style="font-size:0.76rem;">${escapeHtml(draft.suggested_category_name || "Uncategorized")}</span>
+                <button type="submit" id="btn-footer-confirm" class="btn btn-primary pressable" ${
+                  isSubmitting ? "disabled" : ""
+                }>
+                  <span>Confirm &amp; Save</span>
+                  <kbd class="kbd-chip" style="background:rgba(0,0,0,0.18); border-color:rgba(255,255,255,0.22); color:#fff;">Ctrl+↵</kbd>
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -1516,4 +1618,63 @@ export async function renderReviewQueue() {
     if (subtotalInput) subtotalInput.value = String(itemsSum);
     showToast(`Subtotal updated from ${working.line_items.length} line item(s).`, "info");
   });
+
+  // Resizable Split-Pane Pointer Drag Handle
+  const splitHandle = $("review-split-handle");
+  const splitContainer = $("review-split-container");
+  if (splitHandle && splitContainer) {
+    let dragging = false;
+    const onMove = (event) => {
+      if (!dragging) return;
+      const rect = splitContainer.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = Math.min(62, Math.max(28, ((event.clientX - rect.left) / rect.width) * 100));
+      splitContainer.style.setProperty("--review-split-pct", `${pct.toFixed(1)}%`);
+      saveSplitPct(pct);
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      splitHandle.classList.remove("is-dragging");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    splitHandle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      dragging = true;
+      splitHandle.classList.add("is-dragging");
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  }
+
+  // Review Queue Keyboard Shortcuts (bound once globally)
+  if (!reviewShortcutsBound) {
+    reviewShortcutsBound = true;
+    document.addEventListener("keydown", (event) => {
+      const panel = $("review-panel");
+      if (!panel || panel.classList.contains("hidden") || state.activeView !== "scan") return;
+      if (!Array.isArray(state.reviewQueue) || state.reviewQueue.length === 0) return;
+
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        $("btn-footer-confirm")?.click();
+      } else if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        $("btn-review-prev")?.click();
+      } else if (event.altKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        $("btn-review-next")?.click();
+      } else if (event.altKey && event.key.toLowerCase() === "r") {
+        event.preventDefault();
+        $("btn-preview-rotate")?.click();
+      } else if (event.altKey && (event.key === "=" || event.key === "+")) {
+        event.preventDefault();
+        $("btn-preview-zoom-in")?.click();
+      } else if (event.altKey && event.key === "-") {
+        event.preventDefault();
+        $("btn-preview-zoom-out")?.click();
+      }
+    });
+  }
 }

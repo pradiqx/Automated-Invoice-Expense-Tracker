@@ -12,17 +12,18 @@ import {
   formatDate,
 } from "./state.js";
 import { showToast } from "./app.js";
+import { attachSpotlightCards, initSlidingPillTabs } from "./ui_fx.js";
 
 const COLOR_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 const FALLBACK_PALETTE = [
-  "#4f46e5",
   "#10b981",
+  "#818cf8",
+  "#e2d9c5",
   "#f59e0b",
-  "#06b6d4",
-  "#ec4899",
-  "#8b5cf6",
-  "#f97316",
-  "#14b8a6",
+  "#22d3ee",
+  "#fb7185",
+  "#34d399",
+  "#a78bfa",
   "#64748b",
 ];
 
@@ -1636,4 +1637,10 @@ export async function renderAnalytics(containerEl = null, retriedCurrency = fals
 
   bindAnalyticsEvents(container, activeCurrency);
   mountAllCharts(lastAnalyticsPayload, container);
+  attachSpotlightCards(container);
+  container.querySelectorAll(".segmented-control").forEach((bar) => {
+    if (bar.querySelector(".pill-btn")) {
+      initSlidingPillTabs(bar, ".pill-btn");
+    }
+  });
 }

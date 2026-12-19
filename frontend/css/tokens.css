@@ -1,104 +1,213 @@
 /* ==========================================================================
-   InvoiceIQ — Fintech Design System Tokens & Base Reset
-   100% offline system typography and theme variables (Light & Dark)
+   InvoiceIQ — Calm Private-Banking Tactile Design System Tokens
+   100% offline variable typography (Inter + JetBrains Mono)
+   Default Theme: Velvet Obsidian (Dark) | Toggle: Luminous Porcelain (Light)
    ========================================================================== */
 
-:root {
-  color-scheme: light;
-
-  /* Core Surfaces & Borders */
-  --bg: #f4f6fb;
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-hover: #f1f5f9;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-
-  /* Typography */
-  --text: #0f172a;
-  --text-muted: #475569;
-  --text-subtle: #64748b;
-
-  /* Brand & Semantic Accents */
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-soft: rgba(79, 70, 229, 0.1);
-  --primary-contrast: #ffffff;
-
-  --accent: #10b981;
-  --accent-hover: #059669;
-  --accent-soft: rgba(16, 185, 129, 0.12);
-
-  --warning: #f59e0b;
-  --warning-hover: #d97706;
-  --warning-soft: rgba(245, 158, 11, 0.14);
-
-  --danger: #ef4444;
-  --danger-hover: #dc2626;
-  --danger-soft: rgba(239, 68, 68, 0.12);
-
-  /* Elevation */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
-  --shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.06);
-  --overlay-bg: rgba(15, 23, 42, 0.56);
-  --focus-ring: 0 0 0 3px rgba(79, 70, 229, 0.22);
-
-  /* Radii */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
-  --radius-full: 9999px;
-
-  /* Font Stacks (Offline Safe) */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-
-  /* Layout Dimensions & Motion */
-  --sidebar-width: 250px;
-  --topbar-height: 64px;
-  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+@font-face {
+  font-family: "Inter";
+  src: url("/static/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
 
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/static/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-2: #1e293b;
-  --surface-hover: #263349;
-  --border: #263244;
-  --border-strong: #334155;
+  /* Velvet Obsidian Surfaces & Layers */
+  --bg: #0a0b0e;
+  --canvas: #0f1116;
+  --surface: rgba(20, 23, 30, 0.86);
+  --surface-solid: #14171e;
+  --surface-2: #1c202a;
+  --surface-3: #232836;
+  --surface-hover: #252b39;
+  --glass-bg: rgba(14, 16, 22, 0.78);
+  --glass-elevated: rgba(20, 23, 30, 0.90);
 
-  --text: #f1f5f9;
-  --text-muted: #94a3b8;
-  --text-subtle: #64748b;
+  /* Specular Hairline Borders & Depth */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-focus: rgba(52, 211, 153, 0.55);
+  --specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  --primary: #6366f1;
-  --primary-hover: #818cf8;
-  --primary-soft: rgba(99, 102, 241, 0.18);
-  --primary-contrast: #ffffff;
+  /* Typography (WCAG AA >= 4.5:1 verified against --surface-solid) */
+  --text: #f6f7f9;
+  --text-muted: #9ca5b4;
+  --text-subtle: #828ea1;
+
+  /* Signature Emerald + Champagne Pearl + Semantic Accents */
+  --primary: #10b981;
+  --primary-hover: #34d399;
+  --primary-text: #34d399;
+  --primary-soft: rgba(16, 185, 129, 0.14);
+  --primary-border: rgba(52, 211, 153, 0.28);
+  --primary-gradient: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  --primary-glow: 0 10px 28px rgba(16, 185, 129, 0.28);
+  --primary-contrast: #062118;
 
   --accent: #10b981;
   --accent-hover: #34d399;
-  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-soft: rgba(16, 185, 129, 0.14);
+
+  --pearl: #e2d9c5;
+  --pearl-soft: rgba(226, 217, 197, 0.11);
+  --pearl-border: rgba(226, 217, 197, 0.22);
+
+  --indigo: #818cf8;
+  --indigo-soft: rgba(129, 140, 248, 0.15);
 
   --warning: #f59e0b;
   --warning-hover: #fbbf24;
-  --warning-soft: rgba(245, 158, 11, 0.18);
+  --warning-text: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --warning-border: rgba(245, 158, 11, 0.32);
 
-  --danger: #ef4444;
-  --danger-hover: #f87171;
-  --danger-soft: rgba(239, 68, 68, 0.18);
+  --danger: #f43f5e;
+  --danger-hover: #fb7185;
+  --danger-text: #fb7185;
+  --danger-soft: rgba(244, 63, 94, 0.15);
+  --danger-border: rgba(244, 63, 94, 0.32);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 22px 48px rgba(0, 0, 0, 0.6);
-  --overlay-bg: rgba(2, 6, 23, 0.74);
-  --focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.28);
+  /* Ambient Atmosphere & Micro-Grain */
+  --ambient-mesh:
+    radial-gradient(ellipse 68% 46% at 12% -5%, rgba(16, 185, 129, 0.12), transparent 62%),
+    radial-gradient(ellipse 52% 40% at 92% 4%, rgba(226, 217, 197, 0.065), transparent 58%),
+    radial-gradient(ellipse 46% 36% at 50% 108%, rgba(99, 102, 241, 0.055), transparent 62%);
+  --spotlight-color: rgba(52, 211, 153, 0.085);
+  --grain-opacity: 0.032;
+
+  /* Elevation */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24);
+  --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.58), 0 6px 18px rgba(0, 0, 0, 0.36);
+  --overlay-bg: rgba(5, 7, 10, 0.68);
+  --focus-ring: 0 0 0 3px rgba(52, 211, 153, 0.28);
+
+  /* Chart Series Tokens */
+  --chart-1: #10b981;
+  --chart-2: #818cf8;
+  --chart-3: #e2d9c5;
+  --chart-4: #f59e0b;
+  --chart-5: #22d3ee;
+  --chart-6: #fb7185;
+  --chart-grid: rgba(255, 255, 255, 0.06);
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-card: 20px;
+  --radius-full: 9999px;
+
+  /* Offline Variable Font Stacks */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Layout Dimensions & Motion Curves */
+  --sidebar-width: 236px;
+  --sidebar-collapsed-width: 72px;
+  --topbar-height: 62px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-base: 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-spring: 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Luminous Porcelain Surfaces */
+  --bg: #f4f3ef;
+  --canvas: #faf9f6;
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-solid: #ffffff;
+  --surface-2: #efeee9;
+  --surface-3: #e7e5de;
+  --surface-hover: #eae8e2;
+  --glass-bg: rgba(250, 249, 246, 0.84);
+  --glass-elevated: rgba(255, 255, 255, 0.94);
+
+  /* Specular Borders */
+  --border: rgba(17, 21, 29, 0.085);
+  --border-strong: rgba(17, 21, 29, 0.145);
+  --border-focus: rgba(5, 150, 105, 0.5);
+  --specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  /* Typography (WCAG AA >= 4.5:1 verified against #ffffff) */
+  --text: #11151d;
+  --text-muted: #4b5563;
+  --text-subtle: #5f6978;
+
+  /* Signature Emerald + Warm Bronze-Pearl + Semantic Accents */
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-text: #047857;
+  --primary-soft: rgba(5, 150, 105, 0.10);
+  --primary-border: rgba(5, 150, 105, 0.24);
+  --primary-gradient: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  --primary-glow: 0 8px 22px rgba(5, 150, 105, 0.24);
+  --primary-contrast: #ffffff;
+
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.10);
+
+  --pearl: #7c6848;
+  --pearl-soft: rgba(124, 104, 72, 0.09);
+  --pearl-border: rgba(124, 104, 72, 0.22);
+
+  --indigo: #4f46e5;
+  --indigo-soft: rgba(79, 70, 229, 0.09);
+
+  --warning: #d97706;
+  --warning-hover: #b45309;
+  --warning-text: #b45309;
+  --warning-soft: rgba(217, 119, 6, 0.11);
+  --warning-border: rgba(217, 119, 6, 0.28);
+
+  --danger: #e11d48;
+  --danger-hover: #be123c;
+  --danger-text: #be123c;
+  --danger-soft: rgba(225, 29, 72, 0.10);
+  --danger-border: rgba(225, 29, 72, 0.26);
+
+  /* Ambient Atmosphere & Micro-Grain */
+  --ambient-mesh:
+    radial-gradient(ellipse 68% 46% at 12% -5%, rgba(16, 185, 129, 0.075), transparent 62%),
+    radial-gradient(ellipse 52% 40% at 92% 4%, rgba(180, 155, 115, 0.085), transparent 58%),
+    radial-gradient(ellipse 46% 36% at 50% 108%, rgba(79, 70, 229, 0.035), transparent 62%);
+  --spotlight-color: rgba(5, 150, 105, 0.055);
+  --grain-opacity: 0.018;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 3px rgba(17, 21, 29, 0.05);
+  --shadow-md: 0 8px 24px rgba(17, 21, 29, 0.075), 0 2px 6px rgba(17, 21, 29, 0.04);
+  --shadow-lg: 0 22px 54px rgba(17, 21, 29, 0.12), 0 4px 14px rgba(17, 21, 29, 0.06);
+  --overlay-bg: rgba(17, 21, 29, 0.42);
+  --focus-ring: 0 0 0 3px rgba(5, 150, 105, 0.22);
+
+  /* Chart Series Tokens */
+  --chart-1: #059669;
+  --chart-2: #4f46e5;
+  --chart-3: #8c7550;
+  --chart-4: #d97706;
+  --chart-5: #0891b2;
+  --chart-6: #e11d48;
+  --chart-grid: rgba(17, 21, 29, 0.065);
 }
 
 /* Base Reset */
@@ -111,26 +220,45 @@
 html {
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
+  background-color: var(--bg);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
   background-color: var(--bg);
+  background-image: var(--ambient-mesh);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 0.9375rem;
   line-height: 1.5;
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 260ms var(--ease-out), color 220ms var(--ease-out);
+}
+
+/* Ultra-subtle tactile brushed micro-grain */
+.velvet-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 h1, h2, h3, h4, h5, h6, p {
   margin-top: 0;
 }
 
+h1, h2, h3 {
+  letter-spacing: -0.022em;
+}
+
 a {
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: none;
 }
 
@@ -158,6 +286,7 @@ svg {
 
 code,
 pre,
+kbd,
 .mono {
   font-family: var(--font-mono);
 }
@@ -188,7 +317,11 @@ pre,
   color: var(--text-muted);
 }
 
-/* Subtle Scrollbar Styling */
+.text-subtle {
+  color: var(--text-subtle);
+}
+
+/* Tactile Scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -205,4 +338,16 @@ pre,
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-subtle);
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

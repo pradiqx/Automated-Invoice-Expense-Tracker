@@ -5,6 +5,7 @@
 
 import { apiDelete, apiGet, apiPost, apiPut } from "./api.js";
 import { refreshAlertsBadge, showToast } from "./app.js";
+import { playChime } from "./sound_haptics.js";
 import {
   currentMonthKey,
   escapeHtml,
@@ -12,6 +13,12 @@ import {
   formatDate,
   state,
 } from "./state.js";
+import {
+  attachSpotlightCards,
+  emptyStateSvgHtml,
+  initSlidingPillTabs,
+  renderRadialGaugeSvg,
+} from "./ui_fx.js";
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -162,27 +169,73 @@ function renderBudgetCardsHtml(budgets, currency) {
   if (list.length === 0) {
     return `
       <div class="card">
-        <div class="card-body empty-state-card">
-          <h3>No budgets for ${escapeHtml(formatMonthLabel(selectedMonth))}</h3>
-          <p class="muted">
-            Set an Overall Monthly Budget or category spending caps above to monitor real-time expenses and trigger automatic threshold alerts.
-          </p>
-          <div class="empty-state-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-empty-focus-budget">
-              Set Overall Monthly Budget
-            </button>
-          </div>
+        <div class="card-body">
+          ${emptyStateSvgHtml(
+            "budgets",
+            `No budgets for ${formatMonthLabel(selectedMonth)}`,
+            "Set an Overall Monthly Budget or category spending caps above to monitor real-time pacing and alerts.",
+            "Set Overall Monthly Budget",
+            'id="btn-empty-focus-budget"'
+          )}
         </div>
       </div>
     `;
   }
 
-  const cardsHtml = list
-    .map((budget) => {
+  const overallBudget = list.find((b) => b.category_id === null || b.category_id === undefined) || null;
+  const categoryBudgets = list.filter((b) => b.category_id !== null && b.category_id !== undefined);
+
+  let heroHtml = "";
+  if (overallBudget) {
+    const pct = Number(overallBudget.pct_used ?? 0);
+    const tier = getBudgetTier(overallBudget);
+    const spentNum = Number(overallBudget.spent_amount ?? 0);
+    const limitNum = Number(overallBudget.amount_limit ?? 0);
+    const diff = limitNum - spentNum;
+    const gaugeColor =
+      tier.barClass === "progress-exceeded"
+        ? "var(--danger)"
+        : tier.barClass === "progress-warning"
+          ? "var(--warning)"
+          : "var(--primary)";
+    const statusLine =
+      diff >= 0
+        ? `${formatCurrency(diff, currency)} remaining comfortably across all categories`
+        : `${formatCurrency(Math.abs(diff), currency)} over your monthly overall limit`;
+
+    heroHtml = `
+      <article class="lux-card budget-hero reveal-item" data-budget-card="${escapeHtml(overallBudget.id)}" style="margin-bottom:18px;">
+        <div style="display:flex; flex-direction:column; gap:10px; flex:1; min-width:240px;">
+          <div class="toolbar-group" style="gap:8px;">
+            <span class="badge ${tier.badgeClass}">Overall Monthly Budget &bull; ${escapeHtml(tier.label)}</span>
+            <span class="badge badge-neutral mono">${escapeHtml(overallBudget.month_key)}</span>
+          </div>
+          <div class="budget-hero-amount">
+            ${escapeHtml(formatCurrency(spentNum, currency))}
+            <span class="muted" style="font-size:1.05rem; font-weight:500;">/ ${escapeHtml(formatCurrency(limitNum, currency))}</span>
+          </div>
+          <p class="muted" style="margin:0; font-size:0.86rem;">
+            ${escapeHtml(statusLine)} &bull; Alert threshold at ${escapeHtml(overallBudget.warning_pct)}%
+          </p>
+          <div class="toolbar-group" style="margin-top:4px;">
+            <button type="button" class="btn btn-secondary btn-sm pressable" data-budget-edit="${escapeHtml(overallBudget.id)}">
+              Edit Overall Cap
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm pressable" style="color:var(--danger-text);" data-budget-delete="${escapeHtml(overallBudget.id)}">
+              Delete
+            </button>
+          </div>
+        </div>
+        ${renderRadialGaugeSvg(pct, gaugeColor, `${Math.round(pct)}%`, tier.label, 124)}
+      </article>
+    `;
+  }
+
+  const cardsHtml = categoryBudgets
+    .map((budget, idx) => {
       const pct = Number(budget.pct_used ?? 0);
       const clampedWidth = Math.min(Math.max(pct, 0), 100);
       const tier = getBudgetTier(budget);
-      const isOverall = budget.category_id === null || budget.category_id === undefined;
       const catColor = getCategoryColor(budget.category_id);
       const spentNum = Number(budget.spent_amount ?? 0);
       const limitNum = Number(budget.amount_limit ?? 0);
@@ -190,53 +243,36 @@ function renderBudgetCardsHtml(budgets, currency) {
       const statusText =
         diff >= 0
           ? `<span class="muted">${escapeHtml(formatCurrency(diff, currency))} remaining</span>`
-          : `<span style="color: var(--danger); font-weight: 650;">${escapeHtml(
+          : `<span style="color: var(--danger-text); font-weight: 650;">${escapeHtml(
               formatCurrency(Math.abs(diff), currency)
             )} over limit</span>`;
 
-      const iconHtml = isOverall
-        ? `<span class="kpi-icon" style="width: 26px; height: 26px; border-radius: var(--radius-xs);" aria-hidden="true">
-             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-               <circle cx="12" cy="12" r="9" />
-               <path d="M12 7v5l3 3" />
-             </svg>
-           </span>`
-        : `<span class="category-dot" style="width: 10px; height: 10px; background: ${escapeHtml(
-            catColor
-          )};" aria-hidden="true"></span>`;
-
       return `
-        <article class="card" data-budget-card="${escapeHtml(budget.id)}">
-          <div class="card-header" style="padding: 14px 18px;">
+        <article class="card lux-card reveal-item reveal-delay-${(idx % 3) + 1}" data-budget-card="${escapeHtml(budget.id)}">
+          <div class="card-header" style="padding: 16px 18px 0;">
             <div style="display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;">
-              ${iconHtml}
+              <span class="category-dot" style="width: 10px; height: 10px; background: ${escapeHtml(catColor)};" aria-hidden="true"></span>
               <div style="min-width: 0;">
-                <h3 class="card-title" style="font-size: 0.96rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <h3 class="card-title" style="font-size: 0.94rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                   ${escapeHtml(budget.category_name)}
                 </h3>
-                <p class="card-subtitle" style="font-size: 0.76rem;">
-                  ${isOverall ? "All Categories" : "Category Budget"} &bull; Warn at ${escapeHtml(
-                    budget.warning_pct
-                  )}%
+                <p class="card-subtitle" style="font-size: 0.74rem;">
+                  Warn at ${escapeHtml(budget.warning_pct)}%
                 </p>
               </div>
             </div>
             <span class="badge ${tier.badgeClass} tabular-nums">
-              ${pct.toFixed(1)}% &bull; ${escapeHtml(tier.label)}
+              ${pct.toFixed(1)}%
             </span>
           </div>
 
-          <div class="card-body" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
+          <div class="card-body" style="padding: 14px 18px; display: flex; flex-direction: column; gap: 10px;">
             <div class="tabular-nums" style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
               <div>
-                <strong style="font-size: 1.05rem;">${escapeHtml(
-                  formatCurrency(spentNum, currency)
-                )}</strong>
-                <span class="muted" style="font-size: 0.86rem;">
-                  / ${escapeHtml(formatCurrency(limitNum, currency))}
-                </span>
+                <strong style="font-size: 1.05rem;">${escapeHtml(formatCurrency(spentNum, currency))}</strong>
+                <span class="muted" style="font-size: 0.84rem;">/ ${escapeHtml(formatCurrency(limitNum, currency))}</span>
               </div>
-              <div style="font-size: 0.8rem;">${statusText}</div>
+              <div style="font-size: 0.78rem;">${statusText}</div>
             </div>
 
             <div
@@ -252,23 +288,12 @@ function renderBudgetCardsHtml(budgets, currency) {
           </div>
 
           <div class="card-footer" style="padding: 10px 18px;">
-            <span class="muted mono" style="font-size: 0.76rem;">${escapeHtml(
-              budget.month_key
-            )}</span>
-            <div class="toolbar-group">
-              <button
-                type="button"
-                class="btn btn-secondary btn-xs"
-                data-budget-edit="${escapeHtml(budget.id)}"
-              >
+            <span class="muted mono" style="font-size: 0.74rem;">${escapeHtml(budget.month_key)}</span>
+            <div class="toolbar-group" style="gap:6px;">
+              <button type="button" class="btn btn-secondary btn-xs pressable" data-budget-edit="${escapeHtml(budget.id)}">
                 Edit
               </button>
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs"
-                style="color: var(--danger);"
-                data-budget-delete="${escapeHtml(budget.id)}"
-              >
+              <button type="button" class="btn btn-ghost btn-xs pressable" style="color: var(--danger-text);" data-budget-delete="${escapeHtml(budget.id)}">
                 Delete
               </button>
             </div>
@@ -278,29 +303,28 @@ function renderBudgetCardsHtml(budgets, currency) {
     })
     .join("");
 
-  return `<div class="cards-grid-3">${cardsHtml}</div>`;
+  const catGridHtml =
+    categoryBudgets.length > 0 ? `<div class="cards-grid-3">${cardsHtml}</div>` : "";
+  return `${heroHtml}${catGridHtml}`;
 }
 
 function renderAlertsListHtml(alerts, currency) {
   const list = Array.isArray(alerts) ? alerts : [];
   if (list.length === 0) {
     if (alertsFilter === "unread") {
-      return `
-        <div class="empty-state">
-          <p class="muted" style="margin: 0;">All caught up — no unread spending alerts.</p>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-alerts-show-all">
-            Show All Alerts
-          </button>
-        </div>
-      `;
+      return emptyStateSvgHtml(
+        "alerts",
+        "All caught up",
+        "Zero unread spending alerts right now.",
+        "Show All Alerts",
+        'id="btn-alerts-show-all"'
+      );
     }
-    return `
-      <div class="empty-state">
-        <p class="muted" style="margin: 0;">
-          No spending alerts recorded yet. Alerts appear automatically when spending reaches your warning threshold or exceeds a monthly budget.
-        </p>
-      </div>
-    `;
+    return emptyStateSvgHtml(
+      "alerts",
+      "No spending alerts yet",
+      "Alerts appear gently whenever monthly spend reaches your warning threshold or exceeds a budget limit."
+    );
   }
 
   const rowsHtml = list
@@ -412,6 +436,7 @@ function updateBudgetsSection(container) {
 
   updateFormScopeHint(container);
   bindBudgetCardEvents(container);
+  attachSpotlightCards(container);
 }
 
 function updateAlertsSection(container) {
@@ -448,6 +473,12 @@ function updateAlertsSection(container) {
   if (listRegion) {
     listRegion.innerHTML = renderAlertsListHtml(currentAlerts, currency);
   }
+
+  container.querySelectorAll(".segmented-control").forEach((bar) => {
+    if (bar.querySelector("[data-alerts-filter]")) {
+      initSlidingPillTabs(bar, ".pill-btn");
+    }
+  });
 
   bindAlertItemEvents(container);
 }
@@ -718,6 +749,7 @@ function bindStaticEvents(container) {
     try {
       const saved = await apiPut("/api/budgets", payload);
       await refreshAlertsBadge();
+      playChime("save");
       const label = saved?.category_name || "Budget";
       const currency = getBudgetCurrency();
       showToast(

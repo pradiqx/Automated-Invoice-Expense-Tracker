@@ -13,17 +13,26 @@ import {
   setState,
   state,
 } from "./state.js";
+import {
+  animateCountUp,
+  attachSpotlightCards,
+  emptyStateSvgHtml,
+  initSlidingPillTabs,
+  renderRadialGaugeSvg,
+  renderSparklineSvg,
+  skeletonDashboardHtml,
+} from "./ui_fx.js";
 
 const COLOR_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 const FALLBACK_PALETTE = [
-  "#4f46e5",
   "#10b981",
+  "#818cf8",
+  "#e2d9c5",
   "#f59e0b",
-  "#06b6d4",
-  "#ec4899",
-  "#8b5cf6",
-  "#f97316",
-  "#14b8a6",
+  "#22d3ee",
+  "#fb7185",
+  "#34d399",
+  "#a78bfa",
   "#64748b",
 ];
 
@@ -265,7 +274,73 @@ function renderAlertsBannerHtml(alerts) {
   `;
 }
 
-function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budgetCurrency }) {
+function getGreetingPrefix() {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good morning";
+  if (hr < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function renderConciergeHeroHtml({ user, summary, taxSummary, budgets, activeCurrency, budgetCurrency, caption }) {
+  const rawName = String(user?.full_name || user?.email || "there").trim();
+  const firstName = rawName.split(/[\s@]+/)[0] || "there";
+  const overallBudget = Array.isArray(budgets)
+    ? budgets.find((b) => b.category_id === null || b.category_id === undefined)
+    : null;
+
+  let subtitleHtml = `Your latest spending overview for ${escapeHtml(caption)}.`;
+  if (overallBudget) {
+    const remaining = Number(overallBudget.amount_limit ?? 0) - Number(overallBudget.spent_amount ?? 0);
+    if (remaining >= 0) {
+      subtitleHtml = `You have <strong class="tabular-nums" style="color: var(--primary-text);">${escapeHtml(
+        formatCurrency(remaining, budgetCurrency)
+      )}</strong> left to spend comfortably inside your monthly budget.`;
+    } else {
+      subtitleHtml = `Monthly spending is <strong class="tabular-nums" style="color: var(--danger-text);">${escapeHtml(
+        formatCurrency(Math.abs(remaining), budgetCurrency)
+      )}</strong> above your overall limit.`;
+    }
+  }
+
+  const chips = [];
+  const expCount = Number(summary?.expense_count ?? 0);
+  const effRate = Number(taxSummary?.effective_tax_rate_pct ?? 0);
+  if (expCount > 0 && effRate > 0) {
+    chips.push(
+      `<span class="insight-chip">GST &amp; taxes represent <strong class="tabular-nums">${effRate.toFixed(1)}%</strong> of bills</span>`
+    );
+  }
+  if (summary?.top_category) {
+    chips.push(
+      `<span class="insight-chip is-good">Top category: <strong>${escapeHtml(summary.top_category)}</strong></span>`
+    );
+  }
+  const overBudget = (budgets || []).find((b) => b.status === "exceeded" && b.category_id != null);
+  if (overBudget) {
+    const overAmt = Number(overBudget.spent_amount ?? 0) - Number(overBudget.amount_limit ?? 0);
+    chips.push(
+      `<span class="insight-chip is-danger">${escapeHtml(overBudget.category_name)} is ${escapeHtml(
+        formatCurrency(Math.max(0, overAmt), budgetCurrency)
+      )} over limit</span>`
+    );
+  }
+
+  return `
+    <div class="concierge-hero reveal-item">
+      <div>
+        <div class="concierge-eyebrow">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>${escapeHtml(caption)} &bull; ${escapeHtml(activeCurrency)}</span>
+        </div>
+        <h2 class="concierge-greeting">${escapeHtml(getGreetingPrefix())}, ${escapeHtml(firstName)}.</h2>
+        <p class="concierge-sub">${subtitleHtml}</p>
+      </div>
+    </div>
+    ${chips.length > 0 ? `<div class="insight-chips reveal-item reveal-delay-1">${chips.join("")}</div>` : ""}
+  `;
+}
+
+function renderKpiCardsHtml({ summary, taxSummary, budgets, timeseries, activeCurrency, budgetCurrency }) {
   const expenseCount = Number(summary?.expense_count ?? 0);
   const totalSpend = Number(summary?.total_spend ?? 0);
   const avgSpend = Number(summary?.average_expense ?? 0);
@@ -274,37 +349,47 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
   const effectiveRate = Number(taxSummary?.effective_tax_rate_pct ?? 0);
   const gstCount = Number(taxSummary?.gst_invoice_count ?? 0);
 
+  const spendSeries = Array.isArray(timeseries) ? timeseries.map((p) => Number(p.total_amount ?? 0)) : [];
+  const countSeries = Array.isArray(timeseries) ? timeseries.map((p) => Number(p.expense_count ?? 0)) : [];
+  const taxSeries = Array.isArray(timeseries) ? timeseries.map((p) => Number(p.total_tax ?? 0)) : [];
+
   const overallBudget = Array.isArray(budgets)
     ? budgets.find((b) => b.category_id === null || b.category_id === undefined)
     : null;
 
-  let budgetValueHtml = `<span class="kpi-value">Not Set</span>`;
-  let budgetMetaHtml = `
-    <div class="kpi-meta" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-      <span>No overall monthly cap yet</span>
-      <button type="button" class="btn btn-ghost btn-xs" data-dash-goto-budgets style="color: var(--primary); padding: 2px 6px;">Set Budget &rarr;</button>
+  let budgetCardInner = `
+    <div class="kpi-top">
+      <span class="kpi-label">Monthly Budget Health</span>
+      <span class="badge badge-neutral">Unset</span>
+    </div>
+    <div class="kpi-value">Not Set</div>
+    <div class="kpi-meta" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+      <span>Add a monthly cap</span>
+      <button type="button" class="btn btn-ghost btn-xs" data-dash-goto-budgets style="color:var(--primary-text);">Set &rarr;</button>
     </div>
   `;
 
   if (overallBudget) {
     const pct = Number(overallBudget.pct_used ?? 0);
-    const clampedPct = Math.min(Math.max(pct, 0), 100);
     const badgeInfo = getBudgetStatusBadge(overallBudget.status);
-    budgetValueHtml = `
-      <div class="kpi-value tabular-nums" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-        <span>${pct.toFixed(1)}%</span>
-        <span class="badge ${badgeInfo.badgeClass}">${badgeInfo.label}</span>
-      </div>
-    `;
-    budgetMetaHtml = `
-      <div style="display: flex; flex-direction: column; gap: 6px;">
-        <div class="kpi-meta">
-          ${escapeHtml(formatCurrency(overallBudget.spent_amount, budgetCurrency))} of
-          ${escapeHtml(formatCurrency(overallBudget.amount_limit, budgetCurrency))}
+    const gaugeColor =
+      overallBudget.status === "exceeded"
+        ? "var(--danger)"
+        : overallBudget.status === "warning"
+          ? "var(--warning)"
+          : "var(--primary)";
+    const remaining = Number(overallBudget.amount_limit ?? 0) - Number(overallBudget.spent_amount ?? 0);
+    budgetCardInner = `
+      <div class="kpi-gauge-row">
+        <div style="display:flex; flex-direction:column; gap:5px; min-width:0;">
+          <span class="kpi-label">Budget Health</span>
+          <div class="kpi-value tabular-nums">${pct.toFixed(0)}%</div>
+          <div class="kpi-meta" style="color:${remaining >= 0 ? "var(--primary-text)" : "var(--danger-text)"};">
+            ${remaining >= 0 ? `${escapeHtml(formatCurrency(remaining, budgetCurrency))} left` : `${escapeHtml(formatCurrency(Math.abs(remaining), budgetCurrency))} over`}
+          </div>
+          <div class="kpi-meta">Cap ${escapeHtml(formatCurrency(overallBudget.amount_limit, budgetCurrency))}</div>
         </div>
-        <div class="progress-track" style="height: 6px;">
-          <div class="progress-bar ${badgeInfo.barClass}" style="width: ${clampedPct}%;"></div>
-        </div>
+        ${renderRadialGaugeSvg(pct, gaugeColor, badgeInfo.label, "", 78)}
       </div>
     `;
   } else if (Array.isArray(budgets) && budgets.length > 0) {
@@ -315,33 +400,33 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
     const statusText =
       exceeded > 0 ? `${exceeded} Exceeded` : warning > 0 ? `${warning} Near Limit` : "All On Track";
 
-    budgetValueHtml = `
-      <div class="kpi-value" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-        <span>${budgets.length} ${budgets.length === 1 ? "Cap" : "Caps"}</span>
+    budgetCardInner = `
+      <div class="kpi-top">
+        <span class="kpi-label">Monthly Budgets</span>
         <span class="badge ${badgeClass}">${statusText}</span>
       </div>
-    `;
-    budgetMetaHtml = `
-      <div class="kpi-meta" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-        <span>Category budgets active</span>
-        <button type="button" class="btn btn-ghost btn-xs" data-dash-goto-budgets style="color: var(--primary); padding: 2px 6px;">Add Overall &rarr;</button>
+      <div class="kpi-value">${budgets.length} ${budgets.length === 1 ? "Cap" : "Caps"}</div>
+      <div class="kpi-meta" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <span>Category caps active</span>
+        <button type="button" class="btn btn-ghost btn-xs" data-dash-goto-budgets style="color:var(--primary-text);">Manage &rarr;</button>
       </div>
     `;
   }
 
   return `
     <div class="kpi-grid">
-      <article class="kpi-card">
+      <article class="kpi-card lux-card reveal-item reveal-delay-1">
         <div class="kpi-top">
           <span class="kpi-label">Total Expenses</span>
           <span class="kpi-icon" aria-hidden="true">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2" y="5" width="20" height="14" rx="2" />
               <line x1="2" y1="10" x2="22" y2="10" />
             </svg>
           </span>
         </div>
-        <div class="kpi-value tabular-nums">${escapeHtml(formatCurrency(totalSpend, activeCurrency))}</div>
+        <div id="dash-kpi-spend" class="kpi-value tabular-nums">${escapeHtml(formatCurrency(totalSpend, activeCurrency))}</div>
+        ${renderSparklineSvg(spendSeries, "var(--primary)")}
         <div class="kpi-meta">
           ${
             expenseCount > 0
@@ -353,11 +438,11 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
         </div>
       </article>
 
-      <article class="kpi-card">
+      <article class="kpi-card lux-card reveal-item reveal-delay-2">
         <div class="kpi-top">
           <span class="kpi-label">Invoices Tracked</span>
-          <span class="kpi-icon" aria-hidden="true" style="background: var(--accent-soft); color: var(--accent);">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <span class="kpi-icon" aria-hidden="true" style="background: var(--indigo-soft); color: var(--indigo);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
               <polyline points="14 2 14 8 20 8" />
               <line x1="8" y1="13" x2="16" y2="13" />
@@ -365,7 +450,8 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
             </svg>
           </span>
         </div>
-        <div class="kpi-value tabular-nums">${expenseCount}</div>
+        <div id="dash-kpi-count" class="kpi-value tabular-nums">${expenseCount}</div>
+        ${renderSparklineSvg(countSeries, "var(--indigo)", { bar: true })}
         <div class="kpi-meta">
           ${
             expenseCount > 0
@@ -377,18 +463,19 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
         </div>
       </article>
 
-      <article class="kpi-card">
+      <article class="kpi-card lux-card reveal-item reveal-delay-3">
         <div class="kpi-top">
           <span class="kpi-label">GST &amp; Taxes Paid</span>
-          <span class="kpi-icon" aria-hidden="true" style="background: var(--warning-soft); color: var(--warning-hover);">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <span class="kpi-icon" aria-hidden="true" style="background: var(--warning-soft); color: var(--warning-text);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="19" y1="5" x2="5" y2="19" />
               <circle cx="6.5" cy="6.5" r="2.5" />
               <circle cx="17.5" cy="17.5" r="2.5" />
             </svg>
           </span>
         </div>
-        <div class="kpi-value tabular-nums">${escapeHtml(formatCurrency(totalTax, activeCurrency))}</div>
+        <div id="dash-kpi-tax" class="kpi-value tabular-nums">${escapeHtml(formatCurrency(totalTax, activeCurrency))}</div>
+        ${renderSparklineSvg(taxSeries, "var(--warning)")}
         <div class="kpi-meta">
           ${effectiveRate.toFixed(1)}% effective rate &bull; ${gstCount} GST ${
             gstCount === 1 ? "invoice" : "invoices"
@@ -396,18 +483,8 @@ function renderKpiCardsHtml({ summary, taxSummary, budgets, activeCurrency, budg
         </div>
       </article>
 
-      <article class="kpi-card" data-dash-goto-budgets style="cursor: pointer;" title="View monthly budgets">
-        <div class="kpi-top">
-          <span class="kpi-label">Monthly Budget Health</span>
-          <span class="kpi-icon" aria-hidden="true">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 3" />
-            </svg>
-          </span>
-        </div>
-        ${budgetValueHtml}
-        ${budgetMetaHtml}
+      <article class="kpi-card lux-card reveal-item reveal-delay-4" data-dash-goto-budgets style="cursor: pointer;" title="View monthly budgets">
+        ${budgetCardInner}
       </article>
     </div>
   `;
@@ -510,12 +587,13 @@ function renderBudgetsListHtml(budgets, monthKey, budgetCurrency) {
 function renderRecentInvoicesHtml(expensesPage) {
   const items = Array.isArray(expensesPage?.items) ? expensesPage.items : [];
   if (items.length === 0) {
-    return `
-      <div class="empty-state">
-        <p class="muted" style="margin: 0;">No invoices recorded yet. Scan a receipt or upload a PDF to get started.</p>
-        <button type="button" class="btn btn-primary btn-sm" data-dash-goto-scan>+ Scan / Upload Invoice</button>
-      </div>
-    `;
+    return emptyStateSvgHtml(
+      "invoices",
+      "No invoices yet",
+      "Drop a PDF or receipt image anywhere on this window to extract it automatically.",
+      "+ Scan / Upload Invoice",
+      "data-dash-goto-scan"
+    );
   }
 
   const rowsHtml = items
@@ -911,14 +989,7 @@ export async function renderDashboard(containerEl = null) {
   activeTrendSeq += 1;
 
   if (!container.querySelector("#dash-toolbar")) {
-    container.innerHTML = `
-      <div class="card">
-        <div class="card-body empty-state">
-          <span class="spinner" aria-hidden="true"></span>
-          <p class="muted" style="margin: 0;">Loading dashboard metrics...</p>
-        </div>
-      </div>
-    `;
+    container.innerHTML = skeletonDashboardHtml();
   }
 
   const monthKey = currentMonthKey();
@@ -1039,9 +1110,19 @@ export async function renderDashboard(containerEl = null) {
   destroyCharts();
 
   container.innerHTML = `
+    ${renderConciergeHeroHtml({
+      user: state.user,
+      summary,
+      taxSummary,
+      budgets,
+      activeCurrency,
+      budgetCurrency,
+      caption,
+    })}
+
     <div id="dash-toolbar" class="view-toolbar">
       <div class="toolbar-group">
-        <div class="segmented-control" role="group" aria-label="Reporting period">
+        <div id="dash-period-pills" class="segmented-control" role="group" aria-label="Reporting period">
           <button type="button" class="pill-btn ${
             activePeriod === "month" ? "active" : ""
           }" data-dash-period="month" aria-pressed="${activePeriod === "month"}">Current Month</button>
@@ -1052,22 +1133,21 @@ export async function renderDashboard(containerEl = null) {
             activePeriod === "all" ? "active" : ""
           }" data-dash-period="all" aria-pressed="${activePeriod === "all"}">All Time</button>
         </div>
-        <span class="muted" style="font-size: 0.82rem;">${escapeHtml(caption)}</span>
       </div>
 
       <div class="toolbar-group">
         <label class="segmented-control" for="dash-currency-select" title="Filter analytics by currency" style="padding: 3px 8px 3px 10px; gap: 6px;">
-          <span class="muted" style="font-size: 0.78rem; font-weight: 600;">Currency</span>
+          <span class="muted" style="font-size: 0.76rem; font-weight: 600;">Currency</span>
           <select
             id="dash-currency-select"
             aria-label="Active currency"
-            style="border: 0; background: var(--surface); color: var(--text); font-size: 0.82rem; font-weight: 700; padding: 4px 8px; border-radius: var(--radius-xs); cursor: pointer;"
+            style="border: 0; background: var(--surface-solid); color: var(--text); font-size: 0.8rem; font-weight: 700; padding: 4px 8px; border-radius: 8px; cursor: pointer;"
           >
             ${currencyOptionsHtml}
           </select>
         </label>
 
-        <button type="button" id="dash-btn-scan-upload" class="btn btn-primary btn-sm">
+        <button type="button" id="dash-btn-scan-upload" class="btn btn-primary btn-sm pressable">
           + Scan / Upload Invoice
         </button>
       </div>
@@ -1079,18 +1159,19 @@ export async function renderDashboard(containerEl = null) {
       summary,
       taxSummary,
       budgets,
+      timeseries,
       activeCurrency,
       budgetCurrency,
     })}
 
     <div class="dashboard-charts-grid">
-      <section class="card" aria-label="Spending trend">
+      <section class="card lux-card" aria-label="Spending trend">
         <div class="card-header">
           <div>
             <h2 class="card-title">Spending Trend</h2>
             <p class="card-subtitle">Spend and tax progression (${escapeHtml(activeCurrency)})</p>
           </div>
-          <div class="segmented-control" role="group" aria-label="Chart granularity">
+          <div id="dash-granularity-pills" class="segmented-control" role="group" aria-label="Chart granularity">
             <button type="button" class="pill-btn ${
               activeGranularity === "daily" ? "active" : ""
             }" data-dash-granularity="daily" aria-pressed="${
@@ -1176,6 +1257,24 @@ export async function renderDashboard(containerEl = null) {
   `;
 
   bindDashboardEvents(container, activeCurrency);
+  initSlidingPillTabs(container.querySelector("#dash-period-pills"), ".pill-btn");
+  initSlidingPillTabs(container.querySelector("#dash-granularity-pills"), ".pill-btn");
+  attachSpotlightCards(container);
+  animateCountUp(
+    container.querySelector("#dash-kpi-spend"),
+    Number(summary?.total_spend ?? 0),
+    (val) => formatCurrency(val, activeCurrency)
+  );
+  animateCountUp(
+    container.querySelector("#dash-kpi-count"),
+    Number(summary?.expense_count ?? 0),
+    (val) => String(Math.round(val))
+  );
+  animateCountUp(
+    container.querySelector("#dash-kpi-tax"),
+    Number(taxSummary?.total_tax ?? summary?.total_tax ?? 0),
+    (val) => formatCurrency(val, activeCurrency)
+  );
   mountTrendChart(timeseries, activeCurrency);
   mountCategoryChart(categories, activeCurrency);
 }

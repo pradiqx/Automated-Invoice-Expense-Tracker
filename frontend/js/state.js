@@ -3,6 +3,7 @@
  */
 
 const THEME_STORAGE_KEY = "iet_theme";
+const SIDEBAR_STORAGE_KEY = "iet_sidebar_collapsed";
 
 function getInitialTheme() {
   try {
@@ -13,7 +14,15 @@ function getInitialTheme() {
   } catch {
     // Ignore storage read errors
   }
-  return "light";
+  return "dark";
+}
+
+function getInitialSidebarCollapsed() {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
 }
 
 export const state = {
@@ -25,6 +34,7 @@ export const state = {
   reviewIndex: 0,
   activeView: "dashboard",
   theme: getInitialTheme(),
+  sidebarCollapsed: getInitialSidebarCollapsed(),
   activeCurrency: "INR",
 };
 
