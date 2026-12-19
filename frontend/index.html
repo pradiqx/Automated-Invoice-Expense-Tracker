@@ -1,397 +1,220 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="InvoiceIQ — Private-banking grade offline invoice OCR, GST extraction, duplicate guard, and effortless expense tracking." />
-  <title>InvoiceIQ — Automated Invoice Expense Tracker</title>
+  <title>InvoiceIQ</title>
+  <meta name="description" content="Invoice expense tracker with OCR confirmation." />
   <script>
-    try {
-      const savedTheme = localStorage.getItem("iet_theme");
-      document.documentElement.dataset.theme = savedTheme === "light" ? "light" : "dark";
-      const collapsed = localStorage.getItem("iet_sidebar_collapsed") === "true";
-      if (collapsed) document.documentElement.dataset.sidebarCollapsed = "true";
-    } catch (_) {
-      document.documentElement.dataset.theme = "dark";
-    }
+    (function () {
+      try {
+        var t = localStorage.getItem("iet_theme");
+        document.documentElement.dataset.theme = (t === "dark" || t === "light") ? t : "light";
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
   </script>
   <link rel="stylesheet" href="/static/css/tokens.css" />
   <link rel="stylesheet" href="/static/css/layout.css" />
   <link rel="stylesheet" href="/static/css/components.css" />
-  <script src="/static/vendor/chart.umd.min.js"></script>
+  <script src="/static/vendor/chart.umd.min.js" defer></script>
 </head>
 <body>
-  <div class="velvet-grain" aria-hidden="true"></div>
+  <!-- Auth Screen (Single Minimal Centered Card) -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <h1 class="auth-heading">InvoiceIQ</h1>
 
-  <!-- Auth Screen (visible before sign-in) -->
-  <section id="auth-screen" class="auth-screen" aria-label="Authentication">
-    <div class="auth-shell">
-      <div class="auth-spotlight lux-card">
-        <div class="auth-brand-header">
-          <div class="brand-logo brand-logo-lg" aria-hidden="true">
-            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7.5 3.5h10L22 8v16.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 6 24.5V5a1.5 1.5 0 0 1 1.5-1.5Z" />
-              <path d="M16.5 3.5V8.5H21.5" />
-              <path d="M9.5 13h9M9.5 17h6.5" />
-              <path d="M17.5 19.5l1.5 1.5 3-3.5" />
-            </svg>
-          </div>
-          <div>
-            <h1 class="brand-title">InvoiceIQ</h1>
-            <p class="brand-subtitle">Private Expense Intelligence</p>
-          </div>
-        </div>
-
-        <p class="auth-pitch">
-          Effortlessly turn paper receipts, phone captures, and PDF tax invoices into calm, audit-ready financial clarity — 100% private and offline on your own device.
-        </p>
-
-        <ul class="auth-highlights">
-          <li>
-            <span class="highlight-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-                <line x1="7" y1="12" x2="17" y2="12" />
-              </svg>
-            </span>
-            <div>
-              <strong>Guided OCR &amp; Camera Capture</strong>
-              <span>Batch upload PDFs/images or snap via phone with live alignment &amp; laser scan preview.</span>
-            </div>
-          </li>
-          <li>
-            <span class="highlight-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            </span>
-            <div>
-              <strong>GST Precision &amp; Duplicate Shield</strong>
-              <span>Extracts CGST/SGST/IGST line items, flags uncertain values, and prevents double-entry.</span>
-            </div>
-          </li>
-          <li>
-            <span class="highlight-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 3v18h18" />
-                <path d="m19 9-5 5-4-4-3 3" />
-              </svg>
-            </span>
-            <div>
-              <strong>Concierge Budgets &amp; Clean Reports</strong>
-              <span>Real-time pacing gauges, gentle threshold alerts, and one-click Excel &amp; PDF exports.</span>
-            </div>
-          </li>
-        </ul>
-
-        <div class="auth-meta-strip">
-          <span class="auth-meta-chip">
-            <span class="status-dot" aria-hidden="true"></span>
-            Offline OCR Ready
-          </span>
-          <span class="auth-meta-chip">Zero Auto-Save Risk</span>
-          <span class="auth-meta-chip">GST &amp; Multi-Currency</span>
-        </div>
+      <div class="tabs tabs-full" role="tablist" aria-label="Account mode">
+        <button type="button" id="tab-login" class="tab-btn active" role="tab" aria-selected="true">Sign In</button>
+        <button type="button" id="tab-register" class="tab-btn" role="tab" aria-selected="false">Create Account</button>
       </div>
 
-      <div class="auth-card lux-card">
-        <div class="auth-card-mobile-brand">
-          <div class="brand-logo" aria-hidden="true">
-            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7.5 3.5h10L22 8v16.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 6 24.5V5a1.5 1.5 0 0 1 1.5-1.5Z" />
-              <path d="M16.5 3.5V8.5H21.5" />
-              <path d="M9.5 13h9M9.5 17h6.5" />
-            </svg>
-          </div>
-          <div>
-            <div class="brand-title">InvoiceIQ</div>
-            <div class="brand-subtitle">Private Expense Intelligence</div>
+      <div id="auth-error" class="banner banner-danger hidden" role="alert"></div>
+
+      <form id="auth-login-form" class="form-stack" novalidate>
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" class="input" placeholder="you@example.com" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="login-password" class="input" placeholder="Password" autocomplete="current-password" required />
+            <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password">Show</button>
           </div>
         </div>
+        <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
 
-        <div class="auth-tabs" role="tablist" aria-label="Account access">
-          <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true" aria-controls="auth-login-form">
-            Sign In
-          </button>
-          <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false" aria-controls="auth-register-form">
-            Create Account
-          </button>
+      <form id="auth-register-form" class="form-stack hidden" novalidate>
+        <div class="field">
+          <label for="reg-name">Name</label>
+          <input type="text" id="reg-name" class="input" placeholder="Full name" autocomplete="name" required />
         </div>
-
-        <div id="auth-error" class="alert-box alert-danger hidden" role="alert" aria-live="polite"></div>
-
-        <form id="auth-login-form" class="auth-form" novalidate>
-          <div class="form-group">
-            <label for="login-email" class="form-label">Email Address</label>
-            <input type="email" id="login-email" name="email" class="form-control" placeholder="you@company.com" autocomplete="email" required />
-          </div>
-          <div class="form-group">
-            <label for="login-password" class="form-label">Password</label>
-            <div class="password-field">
-              <input type="password" id="login-password" name="password" class="form-control" placeholder="Enter your password" autocomplete="current-password" required />
-              <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password">Show</button>
+        <div class="field">
+          <label for="reg-email">Email</label>
+          <input type="email" id="reg-email" class="input" placeholder="you@example.com" autocomplete="email" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="reg-password">Password</label>
+            <div class="password-wrap">
+              <input type="password" id="reg-password" class="input" placeholder="Min. 6 chars" minlength="6" autocomplete="new-password" required />
+              <button type="button" class="password-toggle" data-toggle-password="reg-password" aria-label="Show password">Show</button>
             </div>
           </div>
-          <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block btn-lg pressable">
-            Sign In to Workspace
-          </button>
-        </form>
-
-        <form id="auth-register-form" class="auth-form hidden" novalidate>
-          <div class="form-group">
-            <label for="reg-name" class="form-label">Full Name</label>
-            <input type="text" id="reg-name" name="full_name" class="form-control" placeholder="Aarav Sharma" autocomplete="name" required />
+          <div class="field">
+            <label for="reg-currency">Currency</label>
+            <select id="reg-currency" class="select">
+              <option value="INR" selected>INR (&#8377;)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (&euro;)</option>
+              <option value="GBP">GBP (&pound;)</option>
+            </select>
           </div>
-          <div class="form-group">
-            <label for="reg-email" class="form-label">Email Address</label>
-            <input type="email" id="reg-email" name="email" class="form-control" placeholder="aarav@company.com" autocomplete="email" required />
-          </div>
-          <div class="form-grid-2">
-            <div class="form-group">
-              <label for="reg-password" class="form-label">Password</label>
-              <div class="password-field">
-                <input type="password" id="reg-password" name="password" class="form-control" placeholder="Min. 6 chars" minlength="6" autocomplete="new-password" required />
-                <button type="button" class="password-toggle" data-toggle-password="reg-password" aria-label="Show password">Show</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="reg-currency" class="form-label">Default Currency</label>
-              <select id="reg-currency" name="default_currency" class="form-control">
-                <option value="INR" selected>INR (&#8377;) — Rupee</option>
-                <option value="USD">USD ($) — Dollar</option>
-                <option value="EUR">EUR (&euro;) — Euro</option>
-                <option value="GBP">GBP (&pound;) — Pound</option>
-              </select>
-            </div>
-          </div>
-          <button type="submit" id="btn-register-submit" class="btn btn-primary btn-block btn-lg pressable">
-            Create Free Account
-          </button>
-        </form>
+        </div>
+        <button type="submit" id="btn-register-submit" class="btn btn-primary btn-block">Create Account</button>
+      </form>
 
-        <div class="auth-divider"><span>or explore instantly</span></div>
+      <div class="auth-divider"><span>or</span></div>
 
-        <button type="button" id="btn-demo-login" class="btn btn-demo btn-block pressable">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-          </svg>
-          <span>One-Click Demo Account</span>
-        </button>
-        <p class="auth-demo-note">
-          Preloaded with sample GST invoices, receipt images, budgets, and alerts.
-        </p>
-      </div>
+      <button type="button" id="btn-demo-login" class="btn btn-secondary btn-block">Use Demo Account</button>
     </div>
-  </section>
+  </div>
 
-  <!-- Main Authenticated Application Shell -->
+  <!-- Authenticated App Shell (4 Simple Pages) -->
   <div id="app-shell" class="app-shell hidden">
-    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
-      <div class="sidebar-top-row">
-        <div class="sidebar-brand">
-          <div class="brand-logo" aria-hidden="true">
-            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7 3.5h10.5L22 8v16.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 6 24.5V5A1.5 1.5 0 0 1 7.5 3.5Z" />
-              <path d="M16.5 3.5V8.5H21.5" />
-              <path d="M9.5 13h9M9.5 17h6.5" />
-              <path d="M17.5 19.5l1.5 1.5 3-3.5" />
-            </svg>
-          </div>
-          <div class="brand-text">
-            <span class="brand-name">InvoiceIQ</span>
-            <span class="brand-tag">Executive Suite</span>
-          </div>
-        </div>
-        <button type="button" id="btn-sidebar-toggle" class="icon-btn icon-btn-subtle sidebar-collapse-btn" aria-label="Toggle sidebar rail" title="Collapse / expand sidebar (Ctrl+B)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="3" />
-            <line x1="9" y1="3" x2="9" y2="21" />
-          </svg>
-        </button>
-      </div>
-
+    <aside class="sidebar" aria-label="Navigation">
+      <div class="sidebar-brand">InvoiceIQ</div>
       <nav class="sidebar-nav">
-        <button type="button" class="nav-btn active pressable" data-view="dashboard" title="Dashboard">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="9" rx="1.5" />
-            <rect x="14" y="3" width="7" height="5" rx="1.5" />
-            <rect x="14" y="12" width="7" height="9" rx="1.5" />
-            <rect x="3" y="16" width="7" height="5" rx="1.5" />
-          </svg>
-          <span class="nav-label">Dashboard</span>
+        <button type="button" class="nav-btn active" data-view="dashboard">
+          <span class="nav-btn-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="9" rx="1" />
+              <rect x="14" y="3" width="7" height="5" rx="1" />
+              <rect x="14" y="12" width="7" height="9" rx="1" />
+              <rect x="3" y="16" width="7" height="5" rx="1" />
+            </svg>
+            <span>Overview</span>
+          </span>
         </button>
 
-        <button type="button" class="nav-btn pressable" data-view="scan" title="Scan & Review">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-            <line x1="7" y1="12" x2="17" y2="12" />
-          </svg>
-          <span class="nav-label">Scan &amp; Review</span>
-          <span id="nav-queue-badge" class="nav-badge hidden">0</span>
+        <button type="button" class="nav-btn" data-view="scan">
+          <span class="nav-btn-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+            </svg>
+            <span>Scan</span>
+          </span>
+          <span id="nav-queue-badge" class="nav-count hidden">0</span>
         </button>
 
-        <button type="button" class="nav-btn pressable" data-view="expenses" title="Expenses">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="8" y1="13" x2="16" y2="13" />
-            <line x1="8" y1="17" x2="13" y2="17" />
-          </svg>
-          <span class="nav-label">Expenses</span>
+        <button type="button" class="nav-btn" data-view="expenses">
+          <span class="nav-btn-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="8" y1="13" x2="16" y2="13" />
+              <line x1="8" y1="17" x2="13" y2="17" />
+            </svg>
+            <span>Expenses</span>
+          </span>
         </button>
 
-        <button type="button" class="nav-btn pressable" data-view="analytics" title="Analytics">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 3v18h18" />
-            <path d="M7 14l4-4 4 4 5-6" />
-          </svg>
-          <span class="nav-label">Analytics</span>
-        </button>
-
-        <button type="button" class="nav-btn pressable" data-view="budgets" title="Budgets & Alerts">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3 3" />
-          </svg>
-          <span class="nav-label">Budgets &amp; Alerts</span>
-          <span id="nav-alerts-badge" class="nav-badge nav-badge-danger hidden">0</span>
+        <button type="button" class="nav-btn" data-view="budgets">
+          <span class="nav-btn-inner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 3" />
+            </svg>
+            <span>Budgets</span>
+          </span>
+          <span id="nav-alerts-badge" class="nav-count nav-count-danger hidden">0</span>
         </button>
       </nav>
-
-      <div class="sidebar-footer">
-        <div class="sidebar-status">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span class="nav-label">Offline OCR Ready</span>
-        </div>
-      </div>
     </aside>
 
-    <div class="app-main-column">
-      <header id="topbar" class="topbar">
+    <div class="app-main">
+      <header class="topbar">
         <div class="topbar-left">
-          <div class="mobile-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7.5 3.5h10L22 8v16.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 6 24.5V5a1.5 1.5 0 0 1 1.5-1.5Z" />
-              <path d="M16.5 3.5V8.5H21.5" />
-              <path d="M9.5 13h9M9.5 17h6.5" />
-            </svg>
-          </div>
-          <h1 id="page-title" class="page-title">Dashboard</h1>
+          <h1 id="page-title" class="page-title">Overview</h1>
         </div>
-
-        <button type="button" id="btn-command-palette" class="cmdk-trigger pressable" aria-label="Open command palette" title="Search invoices or jump (Ctrl+K / ⌘K)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
-          <span class="cmdk-trigger-label">Search invoices or jump…</span>
-          <kbd class="kbd-chip">⌘K</kbd>
-        </button>
-
         <div class="topbar-actions">
-          <button type="button" id="btn-quick-scan" class="btn btn-primary btn-sm pressable">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button type="button" id="btn-quick-scan" class="btn btn-primary btn-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
-            <span>Scan Invoice</span>
+            <span class="topbar-upload-label">Upload</span>
           </button>
 
-          <button type="button" id="btn-sound-toggle" class="icon-btn sound-toggle-btn pressable" aria-label="Toggle subtle UI sound cues" aria-pressed="false" title="Sound cues muted (click to enable)">
-            <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <line x1="23" y1="9" x2="17" y2="15" />
-              <line x1="17" y1="9" x2="23" y2="15" />
-            </svg>
-            <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-            </svg>
-          </button>
-
-          <div class="notif-wrapper">
-            <button type="button" id="btn-notifications" class="icon-btn notif-btn pressable" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" aria-controls="notifications-popover">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class="notif-wrap">
+            <button type="button" id="btn-notifications" class="icon-btn" aria-label="Alerts" aria-expanded="false" aria-controls="notifications-popover">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
-              <span id="unread-alerts-badge" class="badge-dot hidden">0</span>
+              <span id="unread-alerts-badge" class="notif-dot hidden">0</span>
             </button>
-            <div id="notifications-popover" class="notifications-popover hidden" role="dialog" aria-label="Spending Alerts"></div>
+            <div id="notifications-popover" class="notif-popover hidden" role="dialog" aria-label="Alerts"></div>
           </div>
 
-          <button type="button" id="btn-theme-toggle" class="icon-btn theme-toggle-btn pressable" aria-label="Toggle color theme" title="Toggle Obsidian / Porcelain theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button type="button" id="btn-theme-toggle" class="icon-btn theme-btn" aria-label="Toggle theme" title="Toggle theme">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
             </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
           </button>
 
-          <div class="user-pill">
-            <span class="user-avatar" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-            </span>
-            <span id="user-name-label" class="user-name-label">User</span>
-            <button type="button" id="btn-logout" class="btn btn-ghost btn-xs" title="Sign out">Sign Out</button>
-          </div>
+          <button type="button" id="btn-logout" class="btn btn-ghost btn-sm">Sign Out</button>
         </div>
       </header>
 
-      <main id="main-content" class="main-content">
-        <section id="view-dashboard" class="view-section hidden" aria-label="Dashboard"></section>
-        <section id="view-scan" class="view-section hidden" aria-label="Scan and Review">
+      <main class="main-content">
+        <section id="view-dashboard" class="view-section" aria-label="Overview"></section>
+
+        <section id="view-scan" class="view-section hidden" aria-label="Scan">
           <div id="scanner-panel"></div>
           <div id="review-panel" class="hidden"></div>
         </section>
+
         <section id="view-expenses" class="view-section hidden" aria-label="Expenses"></section>
-        <section id="view-analytics" class="view-section hidden" aria-label="Analytics"></section>
-        <section id="view-budgets" class="view-section hidden" aria-label="Budgets and Alerts"></section>
+
+        <section id="view-budgets" class="view-section hidden" aria-label="Budgets"></section>
       </main>
     </div>
 
-    <!-- Floating Glass Mobile Bottom Dock -->
-    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile Navigation">
-      <button type="button" class="mobile-nav-btn nav-btn active pressable" data-view="dashboard">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="9" rx="1.5" />
-          <rect x="14" y="3" width="7" height="5" rx="1.5" />
-          <rect x="14" y="12" width="7" height="9" rx="1.5" />
-          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <button type="button" class="mobile-nav-btn active" data-view="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1" />
+          <rect x="14" y="3" width="7" height="5" rx="1" />
+          <rect x="14" y="12" width="7" height="9" rx="1" />
+          <rect x="3" y="16" width="7" height="5" rx="1" />
         </svg>
-        <span>Home</span>
+        <span>Overview</span>
       </button>
-      <button type="button" class="mobile-nav-btn nav-btn pressable" data-view="scan">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+      <button type="button" class="mobile-nav-btn" data-view="scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
           <line x1="7" y1="12" x2="17" y2="12" />
         </svg>
         <span>Scan</span>
       </button>
-      <button type="button" class="mobile-nav-btn nav-btn pressable" data-view="expenses">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button type="button" class="mobile-nav-btn" data-view="expenses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="13" y2="17" />
         </svg>
-        <span>Ledger</span>
+        <span>Expenses</span>
       </button>
-      <button type="button" class="mobile-nav-btn nav-btn pressable" data-view="analytics">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 3v18h18" />
-          <path d="M7 14l4-4 4 4 5-6" />
-        </svg>
-        <span>Insights</span>
-      </button>
-      <button type="button" class="mobile-nav-btn nav-btn pressable" data-view="budgets">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button type="button" class="mobile-nav-btn" data-view="budgets">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7v5l3 3" />
         </svg>
@@ -400,24 +223,8 @@
     </nav>
   </div>
 
-  <!-- Dedicated Overlay Regions -->
-  <div id="global-drop-overlay" class="global-drop-overlay hidden" aria-hidden="true">
-    <div class="global-drop-card">
-      <div class="global-drop-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
-      </div>
-      <h2>Drop invoices to scan</h2>
-      <p>Supports JPG, PNG, WEBP &amp; PDF — extracted offline into your review queue before saving.</p>
-    </div>
-  </div>
-  <div id="cmdk-root" class="cmdk-root hidden" aria-hidden="true"></div>
-  <div id="drawer-root" class="drawer-root hidden" aria-hidden="true"></div>
   <div id="modal-root" class="modal-root hidden" aria-hidden="true"></div>
-  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script type="module" src="/static/js/app.js"></script>
 </body>

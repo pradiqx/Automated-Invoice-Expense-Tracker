@@ -226,7 +226,7 @@ export function initAuth(onAuthenticated) {
   $("btn-demo-login")?.addEventListener("click", async (event) => {
     clearAuthError();
     const btn = event.currentTarget;
-    setAuthPending(true, btn, "Loading Demo Account...");
+    setAuthPending(true, btn, "Loading...");
     try {
       const data = await apiPost("/api/auth/demo");
       await applyAuthenticatedSession(data);
