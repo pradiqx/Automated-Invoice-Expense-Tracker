@@ -17,7 +17,6 @@ from typing import Any
 import cv2
 import numpy as np
 import pdfplumber
-from rapidocr_onnxruntime import RapidOCR
 
 from backend.config import settings
 from backend.services.image_preprocess import downscale_image, load_images_for_ocr, preprocess_for_ocr
@@ -32,7 +31,7 @@ _FAST_OCR_MAX_DIM = 1280
 _PAGE_TOTAL_RE = re.compile(r"\b(?:total|grand\s+total|payable|net\s+amount|amount\s+due|balance\s+due)\b", re.IGNORECASE)
 
 _RAPIDOCR_LOCK = threading.Lock()
-_RAPIDOCR_INSTANCE: RapidOCR | None = None
+_RAPIDOCR_INSTANCE: Any | None = None
 
 _AI_JSON_PROMPT = """Extract structured invoice/receipt fields as a single JSON object.
 Use ONLY valid JSON (no markdown fences) with these exact keys:
@@ -82,12 +81,14 @@ class OcrResult:
     ai_fields: dict[str, Any] | None = None
 
 
-def _get_rapidocr() -> RapidOCR:
-    """Return a thread-safe lazily initialized RapidOCR singleton."""
+def _get_rapidocr() -> Any:
+    """Return a thread-safe lazily initialized RapidOCR singleton (lazy import saves RAM)."""
     global _RAPIDOCR_INSTANCE
     if _RAPIDOCR_INSTANCE is None:
         with _RAPIDOCR_LOCK:
             if _RAPIDOCR_INSTANCE is None:
+                from rapidocr_onnxruntime import RapidOCR
+
                 _RAPIDOCR_INSTANCE = RapidOCR()
     return _RAPIDOCR_INSTANCE
 
@@ -244,7 +245,7 @@ def _extract_digital_pdf_text(file_path: Path) -> OcrResult | None:
     return None
 
 
-def _run_rapidocr_on_image(engine: RapidOCR, image_bgr: np.ndarray) -> list[OcrLine]:
+def _run_rapidocr_on_image(engine: Any, image_bgr: np.ndarray) -> list[OcrLine]:
     """Run RapidOCR on a single BGR numpy array and group boxes into horizontal lines."""
     result, _elapse = engine(image_bgr)
     if not result:
