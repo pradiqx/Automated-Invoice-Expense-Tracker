@@ -473,7 +473,7 @@ def _extract_with_gemini(api_key: str, page_jpegs: list[bytes], raw_text: str) -
         contents.append(types.Part.from_bytes(data=jpg_bytes, mime_type="image/jpeg"))
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=contents,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
