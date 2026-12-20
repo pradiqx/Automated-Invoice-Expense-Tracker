@@ -20,3 +20,4 @@ python-dotenv==1.2.2
 pytest==9.2.0
 httpx==0.28.1
 cryptography==48.0.0
+google-genai==2.33.0
