@@ -9,6 +9,11 @@ import { escapeHtml, formatCurrency, formatDate, state } from "./state.js";
 const filters = { q: "", category_id: "", start_date: "", end_date: "", page: 1, page_size: 20 };
 let lastPage = null;
 
+export function setExpensesSearch(query) {
+  filters.q = String(query || "").trim();
+  filters.page = 1;
+}
+
 function $(id) {
   return document.getElementById(id);
 }
@@ -533,6 +538,12 @@ export async function renderExpenses() {
     <div class="card">
       <div id="expenses-table-slot"></div>
     </div>
+
+    <button type="button" id="btn-fab-add" class="fab-btn" aria-label="Add expense">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
+    </button>
   `;
 
   let qTimer = null;
@@ -573,6 +584,7 @@ export async function renderExpenses() {
   });
 
   container.querySelector("#btn-add-expense")?.addEventListener("click", () => openExpenseFormModal(null));
+  container.querySelector("#btn-fab-add")?.addEventListener("click", () => openExpenseFormModal(null));
   container.querySelector("#btn-export-excel")?.addEventListener("click", async () => {
     try {
       await downloadAuthFile(exportUrl("/api/exports/excel"), "expenses.xlsx");

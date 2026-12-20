@@ -55,6 +55,7 @@
 
   --chart-bar: #18181b;
   --chart-bar-muted: #a1a1aa;
+  --chart-area: rgba(24, 24, 27, 0.06);
   --chart-grid: #ecece8;
   --chart-tick: #666661;
 
@@ -105,6 +106,7 @@
 
   --chart-bar: #e4e4e7;
   --chart-bar-muted: #52525b;
+  --chart-area: rgba(244, 244, 245, 0.08);
   --chart-grid: #242427;
   --chart-tick: #a1a1aa;
 }

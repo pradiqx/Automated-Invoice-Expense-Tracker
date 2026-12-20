@@ -900,6 +900,418 @@
   font-size: 0.84rem;
 }
 
+/* Desktop Sidebar Brand Mark & Bottom Profile Card */
+.sidebar-logo-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sidebar-logo-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sidebar-profile-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  transition: background var(--transition);
+}
+
+.sidebar-profile-btn:hover,
+.sidebar-profile-btn[aria-expanded="true"] {
+  background: var(--subtle);
+}
+
+.sidebar-profile-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-profile-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-profile-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.sidebar-profile-chev {
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.sidebar-profile-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  width: auto;
+  top: auto;
+}
+
+/* Desktop Header Search Input */
+.header-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 240px;
+}
+
+.header-search svg {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.header-search .input {
+  height: 32px;
+  padding-left: 30px;
+  padding-right: 10px;
+  background: var(--canvas);
+  font-size: 0.82rem;
+}
+
+/* Overview 4-Card KPI Strip */
+.kpi-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kpi-card-clickable {
+  cursor: pointer;
+  transition: border-color var(--transition);
+}
+
+.kpi-card-clickable:hover {
+  border-color: var(--border-strong);
+}
+
+.kpi-sub {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.kpi-badge-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kpi-badge-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Recent Expenses Timeline List (Reference "Today's Schedule" Structure) */
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.86rem;
+}
+
+.timeline-row:last-child {
+  border-bottom: 0;
+}
+
+.timeline-date {
+  font-size: 0.76rem;
+  font-weight: 550;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.timeline-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.timeline-merchant {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-cat {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.timeline-amount {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Side-by-Side Donut + Legend (Reference "Learning Progress" Structure) */
+.donut-side {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+
+.donut-side-box {
+  position: relative;
+  width: 164px;
+  height: 164px;
+  margin: 0 auto;
+}
+
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+.donut-center-val {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.donut-center-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 520px) {
+  .donut-side {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+/* Compact Overview Budget Progress Bars (Reference "Study Goals" Structure) */
+.budget-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.budget-mini-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.budget-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.budget-mini-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* Mobile Dedicated Profile Screen (Reference Bottom-Right Phone) */
+.mobile-profile-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 20px 16px;
+}
+
+.profile-avatar-lg {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  background: var(--subtle);
+  color: var(--text);
+  font-size: 1.4rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+.profile-list-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: left;
+  transition: background var(--transition);
+}
+
+.profile-list-row:last-child {
+  border-bottom: 0;
+}
+
+.profile-list-row:hover {
+  background: var(--subtle);
+}
+
+.profile-list-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.profile-list-left svg {
+  width: 17px;
+  height: 17px;
+  color: var(--text-muted);
+}
+
+.profile-list-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.profile-list-right svg {
+  width: 15px;
+  height: 15px;
+}
+
+.profile-list-danger,
+.profile-list-danger .profile-list-left svg {
+  color: var(--danger);
+}
+
+/* Mobile Back Button */
+.mobile-back-btn {
+  border: 0;
+  background: transparent;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+}
+
+.mobile-back-btn:hover {
+  background: var(--subtle);
+}
+
+.mobile-back-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.chart-select {
+  height: 28px;
+  padding: 0 8px;
+  width: auto;
+  font-size: 0.78rem;
+  background: var(--canvas);
+}
+
+/* Slightly compact KPI value inside 4-column desktop strip */
+.overview-kpi-grid .kpi-value {
+  font-size: 1.32rem;
+}
+
+.link-action {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 0.79rem;
+  font-weight: 550;
+  color: var(--text-muted);
+}
+
+.link-action:hover {
+  color: var(--text);
+}
+
+/* Ensure mobile-only avatar stays hidden except on mobile Overview */
+.mobile-avatar-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .topbar.is-home .mobile-avatar-btn {
+    display: inline-flex;
+  }
+}
+
 /* Modal */
 .modal-root {
   position: fixed;

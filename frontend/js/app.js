@@ -6,7 +6,7 @@ import { apiGet, apiPatch, apiPost, clearToken, getToken } from "./api.js";
 import { initAuth, logout, showAppShell, showAuthScreen } from "./auth.js";
 import { renderBudgets } from "./budgets.js";
 import { renderDashboard } from "./dashboard.js";
-import { renderExpenses } from "./expenses.js";
+import { renderExpenses, setExpensesSearch } from "./expenses.js";
 import { renderReviewQueue } from "./review.js";
 import { initScanner, renderScanner } from "./scanner.js";
 import { escapeHtml, formatDate, setState, state, subscribe } from "./state.js";
@@ -18,7 +18,16 @@ const VIEW_TITLES = {
   scan: "Scan",
   expenses: "Expenses",
   budgets: "Budgets",
+  profile: "Profile",
 };
+
+function getGreetingTitle() {
+  const hr = new Date().getHours();
+  const part = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+  const raw = String(state.user?.full_name || "").trim();
+  const first = raw.split(/\s+/)[0];
+  return first ? `${part}, ${first}` : part;
+}
 
 let scannerInitialized = false;
 let modalKeyHandler = null;
@@ -122,8 +131,13 @@ function getInitials(user) {
 }
 
 function syncProfileButton() {
+  const initials = state.user ? getInitials(state.user) : "U";
   const el = $("profile-initials");
-  if (el) el.textContent = state.user ? getInitials(state.user) : "U";
+  const mobileEl = $("mobile-profile-initials");
+  const nameEl = $("sidebar-profile-name");
+  if (el) el.textContent = initials;
+  if (mobileEl) mobileEl.textContent = initials;
+  if (nameEl) nameEl.textContent = state.user?.full_name || state.user?.email || "Account";
 }
 
 function syncBadges() {
@@ -233,7 +247,7 @@ function renderAlertsPopover() {
 
 function toggleProfilePopover(force) {
   const pop = $("profile-popover");
-  const btn = $("btn-profile-menu");
+  const btn = $("btn-sidebar-profile");
   if (!pop || !btn) return;
   const open = typeof force === "boolean" ? force : pop.classList.contains("hidden");
   pop.classList.toggle("hidden", !open);
@@ -382,7 +396,10 @@ function openProfileModal() {
             renderDashboard();
           } else if (prevCurrency !== updated.default_currency && state.activeView === "budgets") {
             renderBudgets();
+          } else if (state.activeView === "profile") {
+            renderProfileView();
           }
+          if (state.activeView === "dashboard") updateHeaderState("dashboard");
         } catch (err) {
           if (saveBtn) saveBtn.disabled = false;
           if (errEl) {
@@ -466,13 +483,111 @@ function toggleAlertsPopover(force) {
   }
 }
 
+function renderProfileView() {
+  const container = $("view-profile");
+  if (!container || !state.user) return;
+  const user = state.user;
+  const initials = getInitials(user);
+  const themeLabel = state.theme === "dark" ? "Dark" : "Light";
+
+  container.innerHTML = `
+    <div class="card mobile-profile-hero">
+      <div class="profile-avatar-lg">${escapeHtml(initials)}</div>
+      <div style="font-size:1.1rem; font-weight:700;">${escapeHtml(user.full_name || "Account")}</div>
+      <div class="muted" style="font-size:0.84rem;">${escapeHtml(user.email || "")}</div>
+    </div>
+
+    <div class="card profile-list">
+      <button type="button" class="profile-list-row" id="pv-edit-profile">
+        <span class="profile-list-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
+          </svg>
+          <span>Edit Profile</span>
+        </span>
+        <span class="profile-list-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+        </span>
+      </button>
+
+      <button type="button" class="profile-list-row" id="pv-budgets">
+        <span class="profile-list-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" />
+          </svg>
+          <span>Budgets</span>
+        </span>
+        <span class="profile-list-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+        </span>
+      </button>
+
+      <button type="button" class="profile-list-row" id="pv-theme">
+        <span class="profile-list-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <span>Appearance</span>
+        </span>
+        <span class="profile-list-right">
+          <span>${themeLabel}</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+        </span>
+      </button>
+
+      <button type="button" class="profile-list-row" id="pv-help">
+        <span class="profile-list-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>Help</span>
+        </span>
+        <span class="profile-list-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+        </span>
+      </button>
+
+      <button type="button" class="profile-list-row profile-list-danger" id="pv-logout">
+        <span class="profile-list-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Sign Out</span>
+        </span>
+      </button>
+    </div>
+  `;
+
+  container.querySelector("#pv-edit-profile")?.addEventListener("click", openProfileModal);
+  container.querySelector("#pv-budgets")?.addEventListener("click", () => navigateTo("budgets"));
+  container.querySelector("#pv-theme")?.addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+    renderProfileView();
+  });
+  container.querySelector("#pv-help")?.addEventListener("click", openHelpModal);
+  container.querySelector("#pv-logout")?.addEventListener("click", () => logout());
+}
+
+function updateHeaderState(target) {
+  const topbar = $("topbar");
+  const titleEl = $("page-title");
+  const isHome = target === "dashboard";
+  if (topbar) {
+    topbar.classList.toggle("is-home", isHome);
+    topbar.classList.toggle("is-subpage", !isHome);
+  }
+  if (titleEl) {
+    titleEl.textContent = isHome ? getGreetingTitle() : VIEW_TITLES[target];
+  }
+}
+
 export async function navigateTo(view) {
   const target = VIEW_TITLES[view] ? view : "dashboard";
   setState({ activeView: target });
   toggleAlertsPopover(false);
   toggleProfilePopover(false);
 
-  if ($("page-title")) $("page-title").textContent = VIEW_TITLES[target];
+  updateHeaderState(target);
 
   for (const name of Object.keys(VIEW_TITLES)) {
     $(`view-${name}`)?.classList.toggle("hidden", name !== target);
@@ -500,6 +615,8 @@ export async function navigateTo(view) {
     await renderExpenses();
   } else if (target === "budgets") {
     await renderBudgets();
+  } else if (target === "profile") {
+    renderProfileView();
   }
 }
 
@@ -518,6 +635,14 @@ function wireChrome() {
   });
 
   $("btn-quick-scan")?.addEventListener("click", () => navigateTo("scan"));
+  $("btn-mobile-back")?.addEventListener("click", () => navigateTo("dashboard"));
+  $("btn-mobile-avatar")?.addEventListener("click", () => navigateTo("profile"));
+  $("header-search-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = ($("header-search-input")?.value || "").trim();
+    setExpensesSearch(q);
+    navigateTo("expenses");
+  });
   $("btn-theme-toggle")?.addEventListener("click", () =>
     applyTheme(state.theme === "dark" ? "light" : "dark")
   );
@@ -525,7 +650,7 @@ function wireChrome() {
     e.stopPropagation();
     toggleAlertsPopover();
   });
-  $("btn-profile-menu")?.addEventListener("click", (e) => {
+  $("btn-sidebar-profile")?.addEventListener("click", (e) => {
     e.stopPropagation();
     toggleProfilePopover();
   });

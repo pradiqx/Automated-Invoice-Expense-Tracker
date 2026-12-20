@@ -125,7 +125,7 @@ export function logout(message = "") {
   });
   $("notifications-popover")?.classList.add("hidden");
   $("profile-popover")?.classList.add("hidden");
-  $("btn-profile-menu")?.setAttribute("aria-expanded", "false");
+  $("btn-sidebar-profile")?.setAttribute("aria-expanded", "false");
   showAuthScreen();
   setAuthTab("login");
   if (message) {

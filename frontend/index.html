@@ -21,7 +21,7 @@
   <script src="/static/vendor/chart.umd.min.js" defer></script>
 </head>
 <body>
-  <!-- Auth Screen (Single Minimal Centered Card) -->
+  <!-- Auth Screen -->
   <div id="auth-screen" class="auth-screen">
     <div class="auth-card">
       <h1 class="auth-heading">InvoiceIQ</h1>
@@ -84,70 +84,122 @@
     </div>
   </div>
 
-  <!-- Authenticated App Shell (4 Simple Pages) -->
+  <!-- Authenticated App Shell -->
   <div id="app-shell" class="app-shell hidden">
+    <!-- Desktop Sidebar -->
     <aside class="sidebar" aria-label="Navigation">
-      <div class="sidebar-brand">InvoiceIQ</div>
-      <nav class="sidebar-nav">
-        <button type="button" class="nav-btn active" data-view="dashboard">
-          <span class="nav-btn-inner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="3" width="7" height="9" rx="1" />
-              <rect x="14" y="3" width="7" height="5" rx="1" />
-              <rect x="14" y="12" width="7" height="9" rx="1" />
-              <rect x="3" y="16" width="7" height="5" rx="1" />
-            </svg>
-            <span>Overview</span>
-          </span>
-        </button>
-
-        <button type="button" class="nav-btn" data-view="scan">
-          <span class="nav-btn-inner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
-              <line x1="7" y1="12" x2="17" y2="12" />
-            </svg>
-            <span>Scan</span>
-          </span>
-          <span id="nav-queue-badge" class="nav-count hidden">0</span>
-        </button>
-
-        <button type="button" class="nav-btn" data-view="expenses">
-          <span class="nav-btn-inner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <span class="sidebar-logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
               <polyline points="14 2 14 8 20 8" />
               <line x1="8" y1="13" x2="16" y2="13" />
               <line x1="8" y1="17" x2="13" y2="17" />
             </svg>
-            <span>Expenses</span>
           </span>
-        </button>
+          <span>InvoiceIQ</span>
+        </div>
 
-        <button type="button" class="nav-btn" data-view="budgets">
-          <span class="nav-btn-inner">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 3" />
-            </svg>
-            <span>Budgets</span>
+        <nav class="sidebar-nav">
+          <button type="button" class="nav-btn active" data-view="dashboard">
+            <span class="nav-btn-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="9" rx="1" />
+                <rect x="14" y="3" width="7" height="5" rx="1" />
+                <rect x="14" y="12" width="7" height="9" rx="1" />
+                <rect x="3" y="16" width="7" height="5" rx="1" />
+              </svg>
+              <span>Overview</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-btn" data-view="scan">
+            <span class="nav-btn-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+                <line x1="7" y1="12" x2="17" y2="12" />
+              </svg>
+              <span>Scan</span>
+            </span>
+            <span id="nav-queue-badge" class="nav-count hidden">0</span>
+          </button>
+
+          <button type="button" class="nav-btn" data-view="expenses">
+            <span class="nav-btn-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="8" y1="13" x2="16" y2="13" />
+                <line x1="8" y1="17" x2="13" y2="17" />
+              </svg>
+              <span>Expenses</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-btn" data-view="budgets">
+            <span class="nav-btn-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 3" />
+              </svg>
+              <span>Budgets</span>
+            </span>
+            <span id="nav-alerts-badge" class="nav-count nav-count-danger hidden">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Bottom Sidebar Profile Trigger -->
+      <div class="sidebar-footer profile-wrap">
+        <div id="profile-popover" class="profile-popover sidebar-profile-popover hidden" role="menu" aria-label="Account"></div>
+        <button
+          type="button"
+          id="btn-sidebar-profile"
+          class="sidebar-profile-btn"
+          aria-label="Account menu"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="profile-popover"
+        >
+          <span class="avatar-btn" aria-hidden="true"><span id="profile-initials">U</span></span>
+          <span class="sidebar-profile-meta">
+            <span id="sidebar-profile-name" class="sidebar-profile-name">Account</span>
+            <span class="sidebar-profile-sub">View Profile</span>
           </span>
-          <span id="nav-alerts-badge" class="nav-count nav-count-danger hidden">0</span>
+          <svg class="sidebar-profile-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
         </button>
-      </nav>
+      </div>
     </aside>
 
+    <!-- Main Column -->
     <div class="app-main">
-      <header class="topbar">
+      <header id="topbar" class="topbar is-home">
         <div class="topbar-left">
+          <button type="button" id="btn-mobile-back" class="mobile-back-btn" aria-label="Back to Overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
           <h1 id="page-title" class="page-title">Overview</h1>
         </div>
+
         <div class="topbar-actions">
-          <button type="button" id="btn-quick-scan" class="btn btn-primary btn-sm">
+          <form id="header-search-form" class="header-search" role="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input type="text" id="header-search-input" class="input" placeholder="Search expenses..." aria-label="Search expenses" />
+          </form>
+
+          <button type="button" id="btn-quick-scan" class="btn btn-primary btn-sm topbar-upload-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
-            <span class="topbar-upload-label">Upload</span>
+            <span>Upload</span>
           </button>
 
           <div class="notif-wrap">
@@ -161,7 +213,7 @@
             <div id="notifications-popover" class="notif-popover hidden" role="dialog" aria-label="Alerts"></div>
           </div>
 
-          <button type="button" id="btn-theme-toggle" class="icon-btn theme-btn" aria-label="Toggle theme" title="Toggle theme">
+          <button type="button" id="btn-theme-toggle" class="icon-btn theme-btn topbar-theme-btn" aria-label="Toggle theme" title="Toggle theme">
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
@@ -171,21 +223,9 @@
             </svg>
           </button>
 
-          <div class="profile-wrap">
-            <button
-              type="button"
-              id="btn-profile-menu"
-              class="avatar-btn"
-              aria-label="Account menu"
-              aria-haspopup="menu"
-              aria-expanded="false"
-              aria-controls="profile-popover"
-              title="Account"
-            >
-              <span id="profile-initials">U</span>
-            </button>
-            <div id="profile-popover" class="profile-popover hidden" role="menu" aria-label="Account"></div>
-          </div>
+          <button type="button" id="btn-mobile-avatar" class="avatar-btn mobile-avatar-btn" aria-label="Open Profile">
+            <span id="mobile-profile-initials">U</span>
+          </button>
         </div>
       </header>
 
@@ -200,16 +240,16 @@
         <section id="view-expenses" class="view-section hidden" aria-label="Expenses"></section>
 
         <section id="view-budgets" class="view-section hidden" aria-label="Budgets"></section>
+
+        <section id="view-profile" class="view-section hidden" aria-label="Profile"></section>
       </main>
     </div>
 
+    <!-- Mobile 4-Tab Bottom Navigation (Reference Structure) -->
     <nav class="mobile-nav" aria-label="Mobile navigation">
       <button type="button" class="mobile-nav-btn active" data-view="dashboard">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="9" rx="1" />
-          <rect x="14" y="3" width="7" height="5" rx="1" />
-          <rect x="14" y="12" width="7" height="9" rx="1" />
-          <rect x="3" y="16" width="7" height="5" rx="1" />
+          <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
         </svg>
         <span>Overview</span>
       </button>
@@ -227,12 +267,12 @@
         </svg>
         <span>Expenses</span>
       </button>
-      <button type="button" class="mobile-nav-btn" data-view="budgets">
+      <button type="button" class="mobile-nav-btn" data-view="profile">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 3" />
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
         </svg>
-        <span>Budgets</span>
+        <span>Profile</span>
       </button>
     </nav>
   </div>
