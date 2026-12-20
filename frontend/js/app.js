@@ -2,8 +2,8 @@
  * Minimal application shell: 4-page routing, alerts popover, theme toggle, modal, plain toasts.
  */
 
-import { apiGet, apiPost, clearToken, getToken } from "./api.js";
-import { initAuth, showAppShell, showAuthScreen } from "./auth.js";
+import { apiGet, apiPatch, apiPost, clearToken, getToken } from "./api.js";
+import { initAuth, logout, showAppShell, showAuthScreen } from "./auth.js";
 import { renderBudgets } from "./budgets.js";
 import { renderDashboard } from "./dashboard.js";
 import { renderExpenses } from "./expenses.js";
@@ -114,7 +114,20 @@ function applyTheme(theme) {
   setState({ theme: next });
 }
 
+function getInitials(user) {
+  const raw = String(user?.full_name || user?.email || "U").trim();
+  const parts = raw.split(/[\s@._-]+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return raw.slice(0, 2).toUpperCase() || "U";
+}
+
+function syncProfileButton() {
+  const el = $("profile-initials");
+  if (el) el.textContent = state.user ? getInitials(state.user) : "U";
+}
+
 function syncBadges() {
+  syncProfileButton();
   const unread = Number(state.unreadAlertsCount || 0);
   const dot = $("unread-alerts-badge");
   const navAlert = $("nav-alerts-badge");
@@ -218,6 +231,225 @@ function renderAlertsPopover() {
   });
 }
 
+function toggleProfilePopover(force) {
+  const pop = $("profile-popover");
+  const btn = $("btn-profile-menu");
+  if (!pop || !btn) return;
+  const open = typeof force === "boolean" ? force : pop.classList.contains("hidden");
+  pop.classList.toggle("hidden", !open);
+  btn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    toggleAlertsPopover(false);
+    renderProfilePopover();
+  }
+}
+
+function renderProfilePopover() {
+  const pop = $("profile-popover");
+  if (!pop || !state.user) return;
+  const name = state.user.full_name || "Account";
+  const email = state.user.email || "";
+
+  pop.innerHTML = `
+    <div class="profile-head">
+      <span class="profile-name">${escapeHtml(name)}</span>
+      <span class="profile-email">${escapeHtml(email)}</span>
+    </div>
+    <button type="button" class="profile-item" role="menuitem" id="menu-profile">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </svg>
+      <span>Profile</span>
+    </button>
+    <button type="button" class="profile-item" role="menuitem" id="menu-help">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+      <span>Help</span>
+    </button>
+    <div class="profile-sep" role="separator"></div>
+    <button type="button" class="profile-item profile-item-danger" role="menuitem" id="menu-logout">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" y1="12" x2="9" y2="12" />
+      </svg>
+      <span>Sign Out</span>
+    </button>
+  `;
+
+  pop.querySelector("#menu-profile")?.addEventListener("click", () => {
+    toggleProfilePopover(false);
+    openProfileModal();
+  });
+  pop.querySelector("#menu-help")?.addEventListener("click", () => {
+    toggleProfilePopover(false);
+    openHelpModal();
+  });
+  pop.querySelector("#menu-logout")?.addEventListener("click", () => {
+    toggleProfilePopover(false);
+    logout();
+  });
+}
+
+function openProfileModal() {
+  const user = state.user;
+  if (!user) return;
+  const currencies = ["INR", "USD", "EUR", "GBP"];
+  const isDemo = Boolean(user.is_demo);
+
+  openModal(
+    "Profile",
+    `<div class="form-stack">
+      <form id="profile-form" class="form-stack" novalidate>
+        <div class="field">
+          <label for="pf-name">Name</label>
+          <input type="text" id="pf-name" class="input" value="${escapeHtml(user.full_name || "")}" maxlength="120" required />
+        </div>
+        <div class="field">
+          <label for="pf-email">Email</label>
+          <input type="email" id="pf-email" class="input" value="${escapeHtml(user.email || "")}" disabled />
+        </div>
+        <div class="field">
+          <label for="pf-currency">Default Currency</label>
+          <select id="pf-currency" class="select">
+            ${currencies
+              .map(
+                (c) =>
+                  `<option value="${c}" ${(user.default_currency || "INR") === c ? "selected" : ""}>${c}</option>`
+              )
+              .join("")}
+          </select>
+        </div>
+        <div id="pf-err" class="banner banner-danger hidden"></div>
+        <div class="row-between">
+          <button type="button" class="btn btn-secondary btn-sm" data-modal-close>Cancel</button>
+          <button type="submit" id="pf-save" class="btn btn-primary btn-sm">Save</button>
+        </div>
+      </form>
+
+      ${
+        isDemo
+          ? `<div class="banner" style="font-size:0.8rem;">Password change is disabled for the demo account.</div>`
+          : `<details class="details-box">
+              <summary>Change password</summary>
+              <form id="pw-form" class="details-body" novalidate>
+                <div class="field">
+                  <label for="pw-current">Current password</label>
+                  <input type="password" id="pw-current" class="input" autocomplete="current-password" required />
+                </div>
+                <div class="field">
+                  <label for="pw-new">New password</label>
+                  <input type="password" id="pw-new" class="input" placeholder="Min. 6 chars" minlength="6" autocomplete="new-password" required />
+                </div>
+                <div id="pw-err" class="banner banner-danger hidden"></div>
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" id="pw-save" class="btn btn-secondary btn-sm">Update password</button>
+                </div>
+              </form>
+            </details>`
+      }
+    </div>`,
+    (dialog, closeFn) => {
+      dialog.querySelector("#profile-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = dialog.querySelector("#pf-err");
+        const saveBtn = dialog.querySelector("#pf-save");
+        const full_name = (dialog.querySelector("#pf-name")?.value || "").trim();
+        const default_currency = dialog.querySelector("#pf-currency")?.value || "INR";
+
+        if (!full_name) {
+          if (errEl) {
+            errEl.textContent = "Name is required.";
+            errEl.classList.remove("hidden");
+          }
+          return;
+        }
+        if (errEl) errEl.classList.add("hidden");
+        if (saveBtn) saveBtn.disabled = true;
+
+        try {
+          const prevCurrency = state.activeCurrency;
+          const updated = await apiPatch("/api/auth/me", { full_name, default_currency });
+          setState({ user: updated, activeCurrency: updated.default_currency || default_currency });
+          syncProfileButton();
+          closeFn();
+          showToast("Profile updated.", "success");
+          if (prevCurrency !== updated.default_currency && state.activeView === "dashboard") {
+            renderDashboard();
+          } else if (prevCurrency !== updated.default_currency && state.activeView === "budgets") {
+            renderBudgets();
+          }
+        } catch (err) {
+          if (saveBtn) saveBtn.disabled = false;
+          if (errEl) {
+            errEl.textContent = err.message || "Could not update profile.";
+            errEl.classList.remove("hidden");
+          }
+        }
+      });
+
+      dialog.querySelector("#pw-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = dialog.querySelector("#pw-err");
+        const saveBtn = dialog.querySelector("#pw-save");
+        const current_password = dialog.querySelector("#pw-current")?.value || "";
+        const new_password = dialog.querySelector("#pw-new")?.value || "";
+
+        if (!current_password || new_password.length < 6) {
+          if (errEl) {
+            errEl.textContent = "Enter your current password and a new password (min. 6 chars).";
+            errEl.classList.remove("hidden");
+          }
+          return;
+        }
+        if (errEl) errEl.classList.add("hidden");
+        if (saveBtn) saveBtn.disabled = true;
+
+        try {
+          await apiPost("/api/auth/change-password", { current_password, new_password });
+          dialog.querySelector("#pw-form")?.reset();
+          const det = dialog.querySelector("details.details-box");
+          if (det) det.open = false;
+          showToast("Password updated.", "success");
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message || "Could not update password.";
+            errEl.classList.remove("hidden");
+          }
+        } finally {
+          if (saveBtn) saveBtn.disabled = false;
+        }
+      });
+    }
+  );
+}
+
+function openHelpModal() {
+  openModal(
+    "Help",
+    `<div class="form-stack">
+      <ol class="help-steps">
+        <li><strong>Scan</strong> — Upload JPG, PNG, WEBP, or PDF invoices, or use your camera.</li>
+        <li><strong>Verify &amp; Save</strong> — Review and edit extracted details. Nothing is saved until you click <em>Save Expense</em>.</li>
+        <li><strong>Expenses &amp; Export</strong> — Search, filter, view stored receipts, edit, delete, or export Excel and PDF reports.</li>
+        <li><strong>Budgets</strong> — Set monthly limits and get alerts when spending nears 80% or goes over.</li>
+      </ol>
+      <div class="help-faq">
+        <div><strong>Formats:</strong> JPG, PNG, WEBP, and PDF.</div>
+        <div><strong>OCR tip:</strong> Use clear, flat, well-lit photos for best accuracy. Double-check any highlighted fields before saving.</div>
+        <div><strong>Privacy:</strong> Invoices and data stay stored locally on your machine.</div>
+      </div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn btn-primary btn-sm" data-modal-close>Done</button>
+      </div>
+    </div>`
+  );
+}
+
 function toggleAlertsPopover(force) {
   const pop = $("notifications-popover");
   const btn = $("btn-notifications");
@@ -226,6 +458,7 @@ function toggleAlertsPopover(force) {
   pop.classList.toggle("hidden", !open);
   btn.setAttribute("aria-expanded", String(open));
   if (open) {
+    toggleProfilePopover(false);
     renderAlertsPopover();
     refreshAlertsBadge().then(() => {
       if (!pop.classList.contains("hidden")) renderAlertsPopover();
@@ -237,6 +470,7 @@ export async function navigateTo(view) {
   const target = VIEW_TITLES[view] ? view : "dashboard";
   setState({ activeView: target });
   toggleAlertsPopover(false);
+  toggleProfilePopover(false);
 
   if ($("page-title")) $("page-title").textContent = VIEW_TITLES[target];
 
@@ -291,9 +525,21 @@ function wireChrome() {
     e.stopPropagation();
     toggleAlertsPopover();
   });
+  $("btn-profile-menu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleProfilePopover();
+  });
   document.addEventListener("click", (e) => {
-    const wrap = document.querySelector(".notif-wrap");
-    if (wrap && !wrap.contains(e.target)) toggleAlertsPopover(false);
+    const notifWrap = document.querySelector(".notif-wrap");
+    if (notifWrap && !notifWrap.contains(e.target)) toggleAlertsPopover(false);
+    const profWrap = document.querySelector(".profile-wrap");
+    if (profWrap && !profWrap.contains(e.target)) toggleProfilePopover(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      toggleAlertsPopover(false);
+      toggleProfilePopover(false);
+    }
   });
 
   subscribe(syncBadges);

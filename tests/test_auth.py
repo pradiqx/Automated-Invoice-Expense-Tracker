@@ -232,3 +232,82 @@ def test_custom_categories_crud_and_isolation(client: TestClient) -> None:
         cat["id"] for cat in client.get("/api/categories/", headers=headers_a).json()
     }
     assert custom_cat["id"] not in remaining_ids
+
+
+def test_update_profile_and_change_password(client: TestClient) -> None:
+    """Authenticated users can update name/currency and change password; demo password is locked."""
+    reg = _register_user(client, email="profile_user@example.com", password="OldPassword1")
+    token = reg["access_token"]
+    headers = _auth_headers(token)
+
+    # Unauthenticated PATCH rejected
+    assert (
+        client.patch(
+            "/api/auth/me",
+            json={"full_name": "Nope", "default_currency": "USD"},
+        ).status_code
+        == 401
+    )
+
+    # Blank name rejected
+    assert (
+        client.patch(
+            "/api/auth/me",
+            json={"full_name": "   ", "default_currency": "USD"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    # Valid profile update persists
+    patch_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Priya Nair", "default_currency": "usd"},
+        headers=headers,
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    updated = patch_resp.json()
+    assert updated["full_name"] == "Priya Nair"
+    assert updated["default_currency"] == "USD"
+    assert updated["email"] == "profile_user@example.com"
+
+    # Wrong current password -> 400
+    wrong_pw = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "WrongPassword", "new_password": "NewPassword2"},
+        headers=headers,
+    )
+    assert wrong_pw.status_code == 400
+
+    # Valid password change -> login works with new password only
+    ok_pw = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "OldPassword1", "new_password": "NewPassword2"},
+        headers=headers,
+    )
+    assert ok_pw.status_code == 200
+    assert ok_pw.json() == {"status": "ok"}
+
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "profile_user@example.com", "password": "OldPassword1"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "profile_user@example.com", "password": "NewPassword2"},
+        ).status_code
+        == 200
+    )
+
+    # Demo account cannot change password -> 403
+    demo_token = client.post("/api/auth/demo").json()["access_token"]
+    demo_pw = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "Demo@1234", "new_password": "NewPassword2"},
+        headers=_auth_headers(demo_token),
+    )
+    assert demo_pw.status_code == 403

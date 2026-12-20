@@ -236,6 +236,16 @@ export function apiPut(path, body = null) {
 }
 
 /**
+ * Perform an authenticated PATCH request with a JSON payload.
+ * @param {string} path
+ * @param {any} body
+ * @returns {Promise<any>}
+ */
+export function apiPatch(path, body = null) {
+  return apiRequest(path, { method: "PATCH", body });
+}
+
+/**
  * Perform an authenticated DELETE request.
  * @param {string} path
  * @returns {Promise<any>}
