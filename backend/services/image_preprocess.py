@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 _SUPPORTED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 _MAX_PDF_PAGES = 3
-_PDF_RENDER_SCALE = 2.2
+_PDF_RENDER_SCALE = 1.6
+_FAST_MAX_DIM = 1280
 _UPSCALE_TRIGGER_WIDTH = 1200
 _UPSCALE_TARGET_WIDTH = 1600
 _MIN_DESKEW_DEGREES = 0.5
@@ -85,6 +86,20 @@ def load_images_for_ocr(file_path: Path) -> list[np.ndarray]:
             raise ValueError(f"Failed to decode image for OCR: {path}") from exc
 
     raise ValueError(f"Unsupported file extension for OCR: '{ext or 'none'}'")
+
+
+def downscale_image(image_bgr: np.ndarray, max_dim: int = _FAST_MAX_DIM) -> np.ndarray:
+    """Downscale large images so max(height, width) <= max_dim using INTER_AREA for crisp text."""
+    if image_bgr is None or not isinstance(image_bgr, np.ndarray) or image_bgr.size == 0:
+        return image_bgr
+    height, width = image_bgr.shape[:2]
+    largest = max(height, width)
+    if largest <= max_dim or largest <= 0:
+        return image_bgr
+    scale = max_dim / float(largest)
+    new_w = max(1, int(round(width * scale)))
+    new_h = max(1, int(round(height * scale)))
+    return cv2.resize(image_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
 def _ensure_bgr_uint8(image_bgr: np.ndarray) -> np.ndarray:

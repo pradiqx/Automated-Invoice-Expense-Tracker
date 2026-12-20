@@ -20,16 +20,16 @@ import pdfplumber
 from rapidocr_onnxruntime import RapidOCR
 
 from backend.config import settings
-from backend.services.image_preprocess import load_images_for_ocr, preprocess_for_ocr
+from backend.services.image_preprocess import downscale_image, load_images_for_ocr, preprocess_for_ocr
 
 logger = logging.getLogger(__name__)
 
 _MAX_PAGES = 3
 _PDF_TEXT_MIN_CHARS = 40
-_SPARSE_OCR_MIN_CHARS = 25
-_LOW_AVG_CONF_THRESHOLD = 0.85
-_LOW_BOX_CONF_THRESHOLD = 0.72
-_NARROW_IMAGE_WIDTH = 1200
+_SPARSE_OCR_MIN_CHARS = 40
+_LOW_AVG_CONF_THRESHOLD = 0.65
+_FAST_OCR_MAX_DIM = 1280
+_PAGE_TOTAL_RE = re.compile(r"\b(?:total|grand\s+total|payable|net\s+amount|amount\s+due|balance\s+due)\b", re.IGNORECASE)
 
 _RAPIDOCR_LOCK = threading.Lock()
 _RAPIDOCR_INSTANCE: RapidOCR | None = None
@@ -267,11 +267,12 @@ def _run_rapidocr_on_image(engine: RapidOCR, image_bgr: np.ndarray) -> list[OcrL
 
 
 def _run_rapidocr_pages(images: list[np.ndarray]) -> list[OcrLine]:
-    """Extract lines from up to 3 page images, comparing raw vs preprocessed when needed."""
+    """Extract lines from up to 3 page images using downscaled single-pass RapidOCR with selective fallback."""
     engine = _get_rapidocr()
     all_lines: list[OcrLine] = []
 
-    for image_bgr in images[:_MAX_PAGES]:
+    for page_idx, raw_bgr in enumerate(images[:_MAX_PAGES]):
+        image_bgr = downscale_image(raw_bgr, max_dim=_FAST_OCR_MAX_DIM)
         raw_lines = _run_rapidocr_on_image(engine, image_bgr)
         raw_chars = _lines_non_whitespace_len(raw_lines)
         raw_avg_conf = (
@@ -279,33 +280,32 @@ def _run_rapidocr_pages(images: list[np.ndarray]) -> list[OcrLine]:
             if raw_lines
             else 0.0
         )
-        raw_min_conf = min((line.confidence for line in raw_lines), default=0.0)
-        is_small = image_bgr.shape[1] < _NARROW_IMAGE_WIDTH
 
+        # Run expensive preprocessing + 2nd OCR pass only when pass 1 is genuinely poor
         needs_preprocess = (
             not raw_lines
             or raw_chars < _SPARSE_OCR_MIN_CHARS
             or raw_avg_conf < _LOW_AVG_CONF_THRESHOLD
-            or raw_min_conf < _LOW_BOX_CONF_THRESHOLD
-            or is_small
         )
 
-        if not needs_preprocess:
-            all_lines.extend(raw_lines)
-            continue
-
-        try:
-            preprocessed_bgr = preprocess_for_ocr(image_bgr)
-            prep_lines = _run_rapidocr_on_image(engine, preprocessed_bgr)
-        except Exception:
-            logger.debug("Preprocessing fallback failed; keeping raw RapidOCR lines", exc_info=True)
-            all_lines.extend(raw_lines)
-            continue
-
-        if _score_ocr_lines(prep_lines) > _score_ocr_lines(raw_lines):
-            all_lines.extend(prep_lines)
+        if needs_preprocess:
+            try:
+                preprocessed_bgr = preprocess_for_ocr(image_bgr)
+                prep_lines = _run_rapidocr_on_image(engine, preprocessed_bgr)
+                chosen = prep_lines if _score_ocr_lines(prep_lines) > _score_ocr_lines(raw_lines) else raw_lines
+            except Exception:
+                logger.debug("Preprocessing fallback failed; keeping raw RapidOCR lines", exc_info=True)
+                chosen = raw_lines
         else:
-            all_lines.extend(raw_lines)
+            chosen = raw_lines
+
+        all_lines.extend(chosen)
+
+        # Stop early after page 1 of a scanned PDF if it already contains rich text + total line
+        if page_idx == 0 and len(images) > 1:
+            page_text = "\n".join(line.text for line in chosen)
+            if _non_whitespace_len(page_text) >= 100 and _PAGE_TOTAL_RE.search(page_text):
+                break
 
     return all_lines
 
@@ -375,7 +375,7 @@ def _run_windows_ocr_pages(images: list[np.ndarray]) -> list[OcrLine]:
         collected: list[OcrLine] = []
         for image_bgr in images[:_MAX_PAGES]:
             raw_lines = await _winsdk_recognize_bgr(image_bgr)
-            if _lines_non_whitespace_len(raw_lines) >= _SPARSE_OCR_MIN_CHARS and image_bgr.shape[1] >= _NARROW_IMAGE_WIDTH:
+            if _lines_non_whitespace_len(raw_lines) >= _SPARSE_OCR_MIN_CHARS:
                 collected.extend(raw_lines)
                 continue
 
@@ -399,23 +399,43 @@ def _run_windows_ocr_pages(images: list[np.ndarray]) -> list[OcrLine]:
         return []
 
 
-def _encode_pages_as_png(images: list[np.ndarray], max_pages: int = 2) -> list[bytes]:
-    """Encode up to max_pages BGR arrays as PNG bytes, capped at 1600px width for Vision AI."""
+def _encode_pages_as_jpeg(images: list[np.ndarray], max_pages: int = 2, quality: int = 82) -> list[bytes]:
+    """Encode up to max_pages BGR arrays as compact JPEG bytes capped at 1280px for fast Vision AI upload."""
     encoded: list[bytes] = []
     for image_bgr in images[:max_pages]:
-        height, width = image_bgr.shape[:2]
-        resized = image_bgr
-        if width > 1600:
-            scale = 1600.0 / float(width)
-            resized = cv2.resize(
-                image_bgr,
-                (1600, max(1, int(round(height * scale)))),
-                interpolation=cv2.INTER_AREA,
-            )
-        ok, buf = cv2.imencode(".png", resized)
+        resized = downscale_image(image_bgr, max_dim=_FAST_OCR_MAX_DIM)
+        ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
         if ok:
             encoded.append(buf.tobytes())
     return encoded
+
+
+def _synthesize_text_from_ai_fields(fields: dict[str, Any]) -> str:
+    """Build a compact readable raw_ocr_text string when Vision AI skips local OCR."""
+    lines: list[str] = []
+    for label, key in (
+        ("Merchant", "merchant_name"),
+        ("Invoice No", "invoice_number"),
+        ("Date", "invoice_date"),
+        ("Currency", "currency"),
+        ("GSTIN", "gstin"),
+        ("Subtotal", "subtotal"),
+        ("CGST", "cgst_amount"),
+        ("SGST", "sgst_amount"),
+        ("IGST", "igst_amount"),
+        ("Other Tax", "other_tax_amount"),
+        ("Total Tax", "total_tax"),
+        ("Total", "total_amount"),
+    ):
+        val = fields.get(key)
+        if val not in (None, ""):
+            lines.append(f"{label}: {val}")
+    for item in fields.get("line_items") or []:
+        if isinstance(item, dict) and item.get("description"):
+            lines.append(
+                f"- {item.get('description')} x{item.get('quantity', 1)} = {item.get('total_price', 0)}"
+            )
+    return "\n".join(lines)
 
 
 def _parse_ai_json(raw_payload: str) -> dict[str, Any] | None:
@@ -434,19 +454,22 @@ def _parse_ai_json(raw_payload: str) -> dict[str, Any] | None:
     return parsed if has_signal else None
 
 
-def _extract_with_gemini(api_key: str, page_pngs: list[bytes], raw_text: str) -> dict[str, Any] | None:
-    """Call Google Gemini via google.genai for structured invoice JSON extraction."""
+def _extract_with_gemini(api_key: str, page_jpegs: list[bytes], raw_text: str) -> dict[str, Any] | None:
+    """Call Google Gemini via google.genai with a strict 15s timeout."""
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=15000),
+    )
     prompt = _AI_JSON_PROMPT
     if raw_text.strip():
         prompt = f"{_AI_JSON_PROMPT}\nLocal OCR text hint:\n{raw_text[:4000]}"
 
     contents: list[Any] = [prompt]
-    for png_bytes in page_pngs:
-        contents.append(types.Part.from_bytes(data=png_bytes, mime_type="image/png"))
+    for jpg_bytes in page_jpegs:
+        contents.append(types.Part.from_bytes(data=jpg_bytes, mime_type="image/jpeg"))
 
     response = client.models.generate_content(
         model="gemini-2.5-flash",
@@ -461,22 +484,22 @@ def _extract_with_gemini(api_key: str, page_pngs: list[bytes], raw_text: str) ->
     return _parse_ai_json(response.text)
 
 
-def _extract_with_openai(api_key: str, page_pngs: list[bytes], raw_text: str) -> dict[str, Any] | None:
-    """Call OpenAI Vision via openai SDK for structured invoice JSON extraction."""
+def _extract_with_openai(api_key: str, page_jpegs: list[bytes], raw_text: str) -> dict[str, Any] | None:
+    """Call OpenAI Vision via openai SDK with a strict 15s timeout."""
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, timeout=20.0)
+    client = OpenAI(api_key=api_key, timeout=15.0)
     prompt = _AI_JSON_PROMPT
     if raw_text.strip():
         prompt = f"{_AI_JSON_PROMPT}\nLocal OCR text hint:\n{raw_text[:4000]}"
 
     content_parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-    for png_bytes in page_pngs:
-        b64 = base64.b64encode(png_bytes).decode("ascii")
+    for jpg_bytes in page_jpegs:
+        b64 = base64.b64encode(jpg_bytes).decode("ascii")
         content_parts.append(
             {
                 "type": "image_url",
-                "image_url": {"url": f"data:image/png;base64,{b64}"},
+                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
             }
         )
 
@@ -499,46 +522,60 @@ def _try_vision_ai_enhancement(images: list[np.ndarray], raw_text: str) -> dict[
     if not gemini_key and not openai_key:
         return None
 
-    page_pngs = _encode_pages_as_png(images, max_pages=2)
-    if not page_pngs:
+    page_jpegs = _encode_pages_as_jpeg(images, max_pages=2)
+    if not page_jpegs:
         return None
 
     if gemini_key:
         try:
-            fields = _extract_with_gemini(gemini_key, page_pngs, raw_text)
+            fields = _extract_with_gemini(gemini_key, page_jpegs, raw_text)
             if fields:
                 return fields
         except Exception:
-            logger.warning("Gemini Vision AI enhancement failed; continuing with local OCR", exc_info=True)
+            logger.warning("Gemini Vision AI extraction failed; falling back", exc_info=True)
 
     if openai_key:
         try:
-            fields = _extract_with_openai(openai_key, page_pngs, raw_text)
+            fields = _extract_with_openai(openai_key, page_jpegs, raw_text)
             if fields:
                 return fields
         except Exception:
-            logger.warning("OpenAI Vision AI enhancement failed; continuing with local OCR", exc_info=True)
+            logger.warning("OpenAI Vision AI extraction failed; falling back", exc_info=True)
 
     return None
 
 
 def extract_text_from_file(file_path: Path, use_ai: bool = True) -> OcrResult:
-    """Extract text and optional structured AI fields from an image or PDF invoice."""
+    """Extract invoice text/fields: digital PDF -> Vision AI (when key configured) -> fast local OCR."""
     path = Path(file_path)
     if not path.exists() or not path.is_file():
         raise FileNotFoundError(f"Invoice file not found: {path}")
 
-    # 1. Digital PDF fast path
+    # 1. Digital PDF fast path (<0.1s)
     if path.suffix.lower() == ".pdf":
         digital_result = _extract_digital_pdf_text(path)
         if digital_result is not None:
             return digital_result
 
-    # 2. Local OCR path (RapidOCR with preprocessing evaluation)
     images = load_images_for_ocr(path)[:_MAX_PAGES]
     if not images:
         return OcrResult(raw_text="", lines=[], ocr_source="rapidocr", ai_fields=None)
 
+    # 2. Vision-AI-first fast path when API key is configured (skips slow local RapidOCR)
+    has_ai_key = bool((settings.GEMINI_API_KEY or "").strip() or (settings.OPENAI_API_KEY or "").strip())
+    if use_ai and has_ai_key:
+        ai_fields = _try_vision_ai_enhancement(images, "")
+        if ai_fields:
+            ai_text = _synthesize_text_from_ai_fields(ai_fields)
+            ai_lines = [OcrLine(text=ln, confidence=0.95, bbox=None) for ln in ai_text.splitlines() if ln.strip()]
+            return OcrResult(
+                raw_text=ai_text,
+                lines=ai_lines,
+                ocr_source="hybrid_ai",
+                ai_fields=ai_fields,
+            )
+
+    # 3. Fast single-pass local RapidOCR (downscaled to 1280px max dim)
     lines: list[OcrLine] = []
     ocr_source = "rapidocr"
 
@@ -548,7 +585,7 @@ def extract_text_from_file(file_path: Path, use_ai: bool = True) -> OcrResult:
         logger.warning("RapidOCR failed for %s; falling back to Windows OCR", path, exc_info=True)
         lines = []
 
-    # 3. Windows OCR fallback if RapidOCR failed or returned empty text
+    # 4. Windows OCR fallback if RapidOCR failed or returned empty text
     if _lines_non_whitespace_len(lines) == 0:
         win_lines = _run_windows_ocr_pages(images)
         if _lines_non_whitespace_len(win_lines) > 0:
@@ -556,19 +593,9 @@ def extract_text_from_file(file_path: Path, use_ai: bool = True) -> OcrResult:
             ocr_source = "windows_ocr"
 
     raw_text = "\n".join(line.text for line in lines)
-
-    # 4. Optional Vision AI enhancement
-    ai_fields: dict[str, Any] | None = None
-    if use_ai and (
-        (settings.GEMINI_API_KEY or "").strip() or (settings.OPENAI_API_KEY or "").strip()
-    ):
-        ai_fields = _try_vision_ai_enhancement(images, raw_text)
-        if ai_fields:
-            ocr_source = "hybrid_ai"
-
     return OcrResult(
         raw_text=raw_text,
         lines=lines,
         ocr_source=ocr_source,
-        ai_fields=ai_fields,
+        ai_fields=None,
     )

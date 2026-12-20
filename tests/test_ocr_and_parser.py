@@ -848,3 +848,72 @@ def test_invoice_parser_non_inr_currencies_and_ai_reconciliation() -> None:
     assert ai_parsed["confidences"]["invoice_date"]["level"] == "low"
     assert any("defaulted" in w.lower() for w in ai_parsed["warnings"])
     assert any("differs from total" in w.lower() for w in ai_parsed["warnings"])
+
+
+def test_fast_ocr_downscale_vision_first_and_single_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify 1280px downscaling, Vision-AI-first skipping RapidOCR, and single-pass RapidOCR."""
+    from backend.services.image_preprocess import downscale_image
+    from backend.services import ocr_engine
+
+    # 1. Downscale large 3200x2400 phone photo to max_dim=1280; leave small images untouched
+    large = np.full((3200, 2400, 3), 255, dtype=np.uint8)
+    scaled = downscale_image(large, max_dim=1280)
+    assert max(scaled.shape[:2]) == 1280
+    assert scaled.shape[1] == 960
+
+    small = np.full((400, 300, 3), 255, dtype=np.uint8)
+    assert downscale_image(small, max_dim=1280).shape == (400, 300, 3)
+
+    img_path = tmp_path / "fast_receipt.png"
+    Image.new("RGB", (800, 600), "white").save(img_path, format="PNG")
+
+    # 2. Vision-AI-first skips RapidOCR completely when API key is configured
+    orig_run_pages = ocr_engine._run_rapidocr_pages
+    rapid_called = False
+
+    def _fail_if_rapid_called(_imgs):
+        nonlocal rapid_called
+        rapid_called = True
+        return []
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(ocr_engine, "_run_rapidocr_pages", _fail_if_rapid_called)
+    monkeypatch.setattr(
+        ocr_engine,
+        "_try_vision_ai_enhancement",
+        lambda _imgs, _raw: {"merchant_name": "Fast AI Mart", "total_amount": 420.0},
+    )
+
+    ai_res = ocr_engine.extract_text_from_file(img_path, use_ai=True)
+    assert ai_res.ocr_source == "hybrid_ai"
+    assert ai_res.ai_fields["merchant_name"] == "Fast AI Mart"
+    assert "Fast AI Mart" in ai_res.raw_text
+    assert rapid_called is False
+
+    # 3. Single-pass RapidOCR skips preprocess_for_ocr when pass 1 is already strong
+    prep_called = False
+
+    def _fail_if_prep_called(_img):
+        nonlocal prep_called
+        prep_called = True
+        return _img
+
+    monkeypatch.setattr(ocr_engine, "_get_rapidocr", lambda: object())
+    monkeypatch.setattr(
+        ocr_engine,
+        "_run_rapidocr_on_image",
+        lambda _eng, _img: [
+            OcrLine(
+                text="DMart Ready Tax Invoice Grand Total Rs. 1,240.00 GSTIN 27AABCA8921K1Z4",
+                confidence=0.92,
+            )
+        ],
+    )
+    monkeypatch.setattr(ocr_engine, "preprocess_for_ocr", _fail_if_prep_called)
+
+    single_pass_lines = orig_run_pages([small])
+    assert len(single_pass_lines) == 1
+    assert prep_called is False
